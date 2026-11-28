@@ -514,31 +514,7 @@
         let syncTimer = null;
         let toggleTimer = null;
 
-        line.use({
-            onInstance(card) { applyToCard(card); },
-            onActive(card, itemData) {
-                const current = getCardData(card, itemData);
-                if (current) state.update(current);
-            },
-            onToggle() {
-                clearTimeout(toggleTimer);
-                toggleTimer = setTimeout(() => {
-                    const domData = getFocusedCardData(line);
-                    if (domData) state.update(domData);
-                }, 32);
-            },
-            onDestroy() {
-                clearTimeout(moTimer);
-                clearTimeout(syncTimer);
-                clearTimeout(toggleTimer);
-                if (line.__newInterfaceObserver) {
-                    line.__newInterfaceObserver.disconnect();
-                    delete line.__newInterfaceObserver;
-                }
-                delete line.__newInterfaceLine;
-            }
-        });
-        const syncDomTitles = () => {
+         const syncDomTitles = () => {
             const lineEl = typeof line.render === 'function' ? line.render(true) : null;
             if (!lineEl || !lineEl.querySelectorAll) return;
             const cards = lineEl.querySelectorAll('.card, .card-episode');
@@ -560,7 +536,32 @@
             });
         };
 
-        if (Array.isArray(line.items) && line.items.length) line.items.forEach(applyToCard);
+        line.use({
+            onInstance(card) { applyToCard(card); },
+            onActive(card, itemData) {
+                const current = getCardData(card, itemData);
+                if (current) state.update(current);
+                syncDomTitles();
+            },
+            onToggle() {
+                clearTimeout(toggleTimer);
+                toggleTimer = setTimeout(() => {
+                    const domData = getFocusedCardData(line);
+                    if (domData) state.update(domData);
+                    syncDomTitles();
+                }, 40);
+            },
+            onDestroy() {
+                clearTimeout(moTimer);
+                clearTimeout(syncTimer);
+                clearTimeout(toggleTimer);
+                if (line.__newInterfaceObserver) {
+                    line.__newInterfaceObserver.disconnect();
+                    delete line.__newInterfaceObserver;
+                }
+                delete line.__newInterfaceLine;
+            }
+        });
 
         const lineEl = typeof line.render === 'function' ? line.render(true) : null;
         if (lineEl && typeof MutationObserver !== 'undefined') {
@@ -571,7 +572,7 @@
                     if (!added) continue;
                     for (let j = 0; j < added.length; j++) {
                         const n = added[j];
-                        if (n && n.nodeType === 1 && (n.classList.contains('card') || n.classList.contains('card-episode') || n.querySelector('.card, .card-episode'))) {
+                        if (n && n.nodeType === 1 && (n.classList.contains('card') || n.classList.contains('card-episode') || (n.querySelector && n.querySelector('.card, .card-episode')))) {
                             hasCard = true;
                             break;
                         }
