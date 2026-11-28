@@ -79,15 +79,31 @@
             });
         }
 
-        // На Android при холодном старте ждём отрисовки стартовых рядов и 1 раз обновляем Главную, если «Сейчас смотрят» не успел подтянуться
+        // На Android при холодном старте ждём отрисовки стартовых рядов и бесшовно обновляем Главную
+        const isAndroidBoot = Lampa.Platform && typeof Lampa.Platform.is === 'function' && Lampa.Platform.is('android');
+        if (isAndroidBoot && !window.__stylish_menu_rebooted) {
+            document.body.classList.add('stylish-boot-mask');
+        }
+
+        const finishBootMask = function () {
+            document.body.classList.remove('stylish-boot-mask');
+        };
+
         const rebootMainLikeMenu = function (attempt) {
-            if (window.__stylish_menu_rebooted) return;
-            const isAndroid = Lampa.Platform && typeof Lampa.Platform.is === 'function' && Lampa.Platform.is('android');
-            if (!isAndroid) return;
-            if (!Lampa.Activity || typeof Lampa.Activity.active !== 'function') return;
+            if (window.__stylish_menu_rebooted) {
+                finishBootMask();
+                return;
+            }
+            if (!isAndroidBoot || !Lampa.Activity || typeof Lampa.Activity.active !== 'function') {
+                finishBootMask();
+                return;
+            }
 
             const active = Lampa.Activity.active();
-            if (!active || active.component !== 'main') return;
+            if (!active || active.component !== 'main') {
+                finishBootMask();
+                return;
+            }
 
             const activityEl = active.activity && typeof active.activity.render === 'function' ? active.activity.render(true) : null;
             const linesCount = activityEl ? activityEl.querySelectorAll('.items-line').length : 0;
@@ -105,6 +121,7 @@
                 component: 'main',
                 page: 1
             });
+            setTimeout(finishBootMask, 120);
         };
 
         if (window.appready) {
@@ -157,16 +174,15 @@
     }
 
     function prepareLineData(element) {
-		if (!element || !Array.isArray(element.results)) return;
-		element.results.forEach(function (item) {
-			if (!item) return;
-			if (item.still_path && (item.episode_number !== undefined || item.season_number !== undefined)) {
-				item.__is_episode = true;
-				if (!item.backdrop_path) item.backdrop_path = item.still_path;
-			}
-		});
+        if (!element || !Array.isArray(element.results)) return;
+        element.results.forEach(function (item) {
+            if (!item) return;
+            if (item.still_path && (item.episode_number !== undefined || item.season_number !== undefined)) {
+                if (!item.backdrop_path) item.backdrop_path = item.still_path;
+            }
+        });
         Lampa.Utils.extendItemsParams(element.results, { style: { name: 'wide' } });
-	}	
+    }	
 
     /* ================= СОСТОЯНИЕ ================= */
 
@@ -360,7 +376,6 @@
             destroy() {
                 clearTimeout(this.backgroundTimer);
                 this.stopSlideshow();
-				this.slideshowNetwork.clear();
                 info.destroy();
                 const container = main.render(true);
                 if (container) container.classList.remove('new-interface');
@@ -482,6 +497,7 @@
                     card.__newInterfaceLabel.parentNode.removeChild(card.__newInterfaceLabel);
                 }
                 card.__newInterfaceLabel = null;
+                delete card.__newInterfaceLabelTries;
                 delete card.__newInterfaceCard;
             }
         });
@@ -549,7 +565,6 @@
             onActive(card, itemData) {
                 const current = getCardData(card, itemData);
                 if (current) state.update(current);
-                syncDomTitles();
             },
             onToggle() {
                 clearTimeout(toggleTimer);
@@ -660,7 +675,14 @@
         addStyleV3.added = true;
         Lampa.Template.add('new_interface_style_v3', `<style>
 		
-        .new-interface { position: relative; z-index: 10; } /* Контент выше всего */
+        body.stylish-boot-mask .new-interface {
+            opacity: 0 !important;
+        }
+        .new-interface {
+            position: relative;
+            z-index: 10;
+            transition: opacity 0.25s ease;
+        }
         .new-interface .items-line,
         .new-interface .scroll { position: relative; z-index: 2; }
 
@@ -880,7 +902,7 @@
         .new-interface-info__rate > div:first-child {
             color: #fff;
             font-weight: 600;
-            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
         }
         .new-interface-info__rate > div:last-child {
             color: rgba(255, 255, 255, 0.55);
