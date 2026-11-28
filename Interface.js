@@ -455,11 +455,10 @@
                 const d = getData();
                 if (d) state.update(d);
             },
-			onVisible() {
-				applyEpisodeClass(card);
-				const el = typeof card.render === 'function' ? card.render(true) : null;
-				if (el && el.isConnected) updateCardTitle(card);
-			},
+            onVisible() {
+                applyEpisodeClass(card);
+                updateCardTitle(card);
+            },
             onUpdate() {
                 applyEpisodeClass(card);
                 updateCardTitle(card);
@@ -555,6 +554,18 @@
                 if (label.textContent !== text) label.textContent = text;
             });
         };
+
+        if (Array.isArray(line.items) && line.items.length) line.items.forEach(applyToCard);
+        syncDomTitles();
+        syncTimer = setTimeout(() => {
+            if (Array.isArray(line.items) && line.items.length) {
+                line.items.forEach((card) => {
+                    applyToCard(card);
+                    updateCardTitle(card);
+                });
+            }
+            syncDomTitles();
+        }, 150);
 
         const lineEl = typeof line.render === 'function' ? line.render(true) : null;
         if (lineEl && typeof MutationObserver !== 'undefined') {
