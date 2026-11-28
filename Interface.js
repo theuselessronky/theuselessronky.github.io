@@ -1081,7 +1081,7 @@
             }
             this.load(data);
         }
-        truncateDescription(text, maxChars = 135) {
+        truncateDescription(text, maxChars = 165) {
             if (!text) return '';
             if (text.length <= maxChars) return text;
             let cut = text.slice(0, maxChars);
