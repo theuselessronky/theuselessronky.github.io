@@ -455,15 +455,11 @@
                 const d = getData();
                 if (d) state.update(d);
             },
-            onVisible() {
-                applyEpisodeClass(card);
-                const el = typeof card.render === 'function' ? card.render(true) : null;
-                if (el && el.isConnected) {
-                    updateCardTitle(card);
-                } else {
-                    requestAnimationFrame(() => updateCardTitle(card));
-                }
-            },
+			onVisible() {
+				applyEpisodeClass(card);
+				const el = typeof card.render === 'function' ? card.render(true) : null;
+				if (el && el.isConnected) updateCardTitle(card);
+			},
             onUpdate() {
                 applyEpisodeClass(card);
                 updateCardTitle(card);
@@ -514,7 +510,31 @@
         let syncTimer = null;
         let toggleTimer = null;
 
-         const syncDomTitles = () => {
+        line.use({
+            onInstance(card) { applyToCard(card); },
+            onActive(card, itemData) {
+                const current = getCardData(card, itemData);
+                if (current) state.update(current);
+            },
+            onToggle() {
+                clearTimeout(toggleTimer);
+                toggleTimer = setTimeout(() => {
+                    const domData = getFocusedCardData(line);
+                    if (domData) state.update(domData);
+                }, 32);
+            },
+            onDestroy() {
+                clearTimeout(moTimer);
+                clearTimeout(syncTimer);
+                clearTimeout(toggleTimer);
+                if (line.__newInterfaceObserver) {
+                    line.__newInterfaceObserver.disconnect();
+                    delete line.__newInterfaceObserver;
+                }
+                delete line.__newInterfaceLine;
+            }
+        });
+        const syncDomTitles = () => {
             const lineEl = typeof line.render === 'function' ? line.render(true) : null;
             if (!lineEl || !lineEl.querySelectorAll) return;
             const cards = lineEl.querySelectorAll('.card, .card-episode');
@@ -536,54 +556,19 @@
             });
         };
 
-        line.use({
-            onInstance(card) { applyToCard(card); },
-            onActive(card, itemData) {
-                const current = getCardData(card, itemData);
-                if (current) state.update(current);
-                syncDomTitles();
-            },
-            onToggle() {
-                clearTimeout(toggleTimer);
-                toggleTimer = setTimeout(() => {
-                    const domData = getFocusedCardData(line);
-                    if (domData) state.update(domData);
-                    syncDomTitles();
-                }, 40);
-            },
-            onDestroy() {
-                clearTimeout(moTimer);
-                clearTimeout(syncTimer);
-                clearTimeout(toggleTimer);
-                if (line.__newInterfaceObserver) {
-                    line.__newInterfaceObserver.disconnect();
-                    delete line.__newInterfaceObserver;
-                }
-                delete line.__newInterfaceLine;
-            }
-        });
-
         const lineEl = typeof line.render === 'function' ? line.render(true) : null;
         if (lineEl && typeof MutationObserver !== 'undefined') {
-            line.__newInterfaceObserver = new MutationObserver((mutations) => {
-                let hasCard = false;
-                for (let i = 0; i < mutations.length; i++) {
-                    const added = mutations[i].addedNodes;
-                    if (!added) continue;
-                    for (let j = 0; j < added.length; j++) {
-                        const n = added[j];
-                        if (n && n.nodeType === 1 && (n.classList.contains('card') || n.classList.contains('card-episode') || (n.querySelector && n.querySelector('.card, .card-episode')))) {
-                            hasCard = true;
-                            break;
-                        }
-                    }
-                    if (hasCard) break;
-                }
-                if (!hasCard) return;
-                clearTimeout(moTimer);
-                moTimer = setTimeout(syncDomTitles, 150);
-            });
-            line.__newInterfaceObserver.observe(lineEl, { childList: true, subtree: true });
+		line.__newInterfaceObserver = new MutationObserver((mutations) => {
+			let hasAdd = false;
+			for (let i = 0; i < mutations.length; i++) {
+				if (mutations[i].addedNodes && mutations[i].addedNodes.length) { hasAdd = true; break; }
+			}
+		if (!hasAdd) return;
+		clearTimeout(moTimer);
+		moTimer = setTimeout(syncDomTitles, 250);
+		});
+		line.__newInterfaceObserver.observe(lineEl, { childList: true });
+
         }
         if (line.last) {
             const lastData = getDomCardData(line.last);
@@ -780,7 +765,7 @@
             text-align: right;
         }
 		
-        /* Описание — строго 3 строки */
+        /* Описание */
         .new-interface-info__description {
             font-size: 1em;
             font-weight: 300;
@@ -790,10 +775,10 @@
             overflow: hidden;
             text-overflow: ellipsis;
             display: -webkit-box !important;
-            -webkit-line-clamp: 3;
-            line-clamp: 3;
+            -webkit-line-clamp: 4;
+            line-clamp: 4;
             -webkit-box-orient: vertical;
-            max-height: 5.75em !important;
+            max-height: 6.9em !important;
             text-align: right;
             width: fit-content;
             max-width: 100%;
@@ -1040,7 +1025,7 @@
             }
             this.load(data);
         }
-        truncateDescription(text, maxChars = 135) {
+        truncateDescription(text, maxChars = 180) {
             if (!text) return '';
             if (text.length <= maxChars) return text;
             let cut = text.slice(0, maxChars);
