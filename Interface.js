@@ -21,7 +21,6 @@
 
         const mainMap = Lampa.Maker.map('Main');
         if (!mainMap || !mainMap.Items || !mainMap.Create) return;
-
         wrap(mainMap.Items, 'onInit', function (original, args) {
             if (original) original.apply(this, args);
             this.__newInterfaceEnabled = shouldUseNewInterface(this && this.object);
