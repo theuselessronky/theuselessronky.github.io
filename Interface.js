@@ -79,8 +79,8 @@
             });
         }
 
-        // На Android при холодном старте ждём отрисовки стартовых рядов и 1 раз обновляем Главную, если «Сейчас смотрят» не успел подтянуться
-        const rebootMainLikeMenu = function (attempt) {
+        // Незаметный перезапуск стартового экрана на Android под заставкой (сразу в момент app ready)
+        const rebootMainLikeMenu = function () {
             if (window.__stylish_menu_rebooted) return;
             const isAndroid = Lampa.Platform && typeof Lampa.Platform.is === 'function' && Lampa.Platform.is('android');
             if (!isAndroid) return;
@@ -88,15 +88,6 @@
 
             const active = Lampa.Activity.active();
             if (!active || active.component !== 'main') return;
-
-            const activityEl = active.activity && typeof active.activity.render === 'function' ? active.activity.render(true) : null;
-            const linesCount = activityEl ? activityEl.querySelectorAll('.items-line').length : 0;
-
-            // Ждём пока Lampa загрузит базовые ряды на старте (до 5 попыток с шагом 300 мс)
-            if (linesCount === 0 && attempt < 5) {
-                setTimeout(function () { rebootMainLikeMenu(attempt + 1); }, 300);
-                return;
-            }
 
             window.__stylish_menu_rebooted = true;
             if (typeof Lampa.Activity.out === 'function') Lampa.Activity.out();
@@ -109,12 +100,12 @@
         };
 
         if (window.appready) {
-            setTimeout(function () { rebootMainLikeMenu(0); }, 400);
+            rebootMainLikeMenu();
         } else if (Lampa.Listener) {
             const onReady = function (e) {
                 if (e && e.type === 'ready') {
                     Lampa.Listener.remove('app', onReady);
-                    setTimeout(function () { rebootMainLikeMenu(0); }, 400);
+                    rebootMainLikeMenu();
                 }
             };
             Lampa.Listener.follow('app', onReady);
@@ -346,6 +337,7 @@
             },
 
             stopSlideshow() {
+				this.slideshowNetwork.clear();
                 clearTimeout(this.slideshowStartTimer);
                 this.slideshowStartTimer = null;
                 if (this.slideshowTimer) {
@@ -538,7 +530,7 @@
                 if (line.__newInterfaceObserver) {
                     line.__newInterfaceObserver.disconnect();
                     delete line.__newInterfaceObserver;
-                };
+                }
                 delete line.__newInterfaceLine;
             }
         });
@@ -563,18 +555,6 @@
                 if (label.textContent !== text) label.textContent = text;
             });
         };
-
-        if (Array.isArray(line.items) && line.items.length) line.items.forEach(applyToCard);
-        syncDomTitles();
-        syncTimer = setTimeout(() => {
-            if (Array.isArray(line.items) && line.items.length) {
-                line.items.forEach((card) => {
-                    applyToCard(card);
-                    updateCardTitle(card);
-                });
-            }
-            syncDomTitles();
-        }, 150);
 
         const lineEl = typeof line.render === 'function' ? line.render(true) : null;
         if (lineEl && typeof MutationObserver !== 'undefined') {
@@ -755,7 +735,7 @@
             gap: 0.45em;
             font-size: 0.95em;
             color: rgba(255, 255, 255, 0.85);
-            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.8);
+			text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
             white-space: nowrap;
             flex-shrink: 0;
         }
@@ -791,7 +771,7 @@
             font-weight: 300;
             line-height: 1.45;
             color: #fff !important;
-            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.8);
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
             overflow: hidden;
             text-overflow: ellipsis;
             display: -webkit-box !important;
@@ -815,7 +795,7 @@
             font-weight: 600;
             line-height: 1.1;
             color: #fff;
-            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.8);
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
@@ -834,7 +814,7 @@
         .new-interface-info__meta-top {
             font-size: 0.95em;
             color: rgba(255, 255, 255, 0.75);
-            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.8);
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
             display: flex;
             align-items: center;
             gap: 0.4em;
@@ -844,7 +824,7 @@
         .new-interface-info__genres {
             font-size: 0.9em;
             color: rgba(255, 255, 255, 0.8);
-            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.8);
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
             margin-top: 0.2em;
         }
 
@@ -1033,15 +1013,14 @@
             }
 
             const title = data.title || data.name || data.original_title || data.original_name || '';
-            if (title) this.html.find('.new-interface-info__title').text(title);
+            if (title) this.els.title.text(title);
 
             const showDesc = getSetting(DESC_KEY, true) !== false;
             if (showDesc && !isEpisodeItem(data)) {
                 const overview = (data.overview || '').trim();
                 if (overview && overview !== 'Без описания' && overview !== Lampa.Lang.translate('nofind_movie')) {
-                    const descEl = this.html.find('.new-interface-info__description');
                     const short = this.truncateDescription(overview);
-                    if (descEl.text() !== short) descEl.text(short);
+                    if (this.els.desc.text() !== short) this.els.desc.text(short);
                 }
             }
             this.load(data);
@@ -1112,7 +1091,7 @@
             if (showCountry && countries && countries.length) metaParts.push(countries.join(', '));
             const metaHtml = metaParts.length ? metaParts.join('<span class="new-interface-info__split">&#9679;</span>') : '';
 
-            const rightBottomEl = this.html.find('.new-interface-info__right-bottom');
+            const rightBottomEl = this.els.right;
             rightBottomEl.removeClass('new-interface-info__right-bottom--boxed');
 
             if (moveMetaRight) {
@@ -1124,10 +1103,10 @@
                 }
             } else {
                 if (genresText) {
-                    this.html.find('.new-interface-info__genres').text(genresText);
+                    this.els.genres.text(genresText);
                 }
                 if (metaHtml) {
-                    this.html.find('.new-interface-info__meta-top').html(metaHtml);
+                    this.els.meta.html(metaHtml);
                 }
 
                 // Правая нижняя строка: длительность • PG • рейтинг
@@ -1155,10 +1134,10 @@
             }
 
             const showDesc = getSetting(DESC_KEY, true) !== false;
-            if (showDesc && movie.overview && !this.html.find('.new-interface-info__description').text()) {
+            if (showDesc && movie.overview && !this.els.desc.text()) {
                 const overview = String(movie.overview).trim();
                 if (overview && overview !== 'Без описания' && overview !== Lampa.Lang.translate('nofind_movie')) {
-                    this.html.find('.new-interface-info__description').text(this.truncateDescription(overview));
+                    this.els.desc.text(this.truncateDescription(overview));
                 }
             }
 
@@ -1167,7 +1146,7 @@
                 const logoPath = movie.images.logos[0] && movie.images.logos[0].file_path;
                 if (logoPath) {
                     const cleanPath = logoPath.replace(/^\/+/, '').replace(/\.[^.]+$/, '.png');
-                    this.html.find('.new-interface-info__title').html(
+                    this.els.title.html(
                         '<img src="' + Lampa.TMDB.image('t/p/w500/' + cleanPath) + '" />'
                     );
                 }
