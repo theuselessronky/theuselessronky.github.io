@@ -78,6 +78,38 @@
                 }
             });
         }
+
+        // На Android при холодном старте имитируем штатный переход «Главная» (как клик по меню), если стартовый экран открылся без плагина
+        const rebootMainLikeMenu = function () {
+            if (window.__stylish_menu_rebooted) return;
+            const isAndroid = Lampa.Platform && typeof Lampa.Platform.is === 'function' && Lampa.Platform.is('android');
+            if (!isAndroid) return;
+            if (!Lampa.Activity || typeof Lampa.Activity.active !== 'function') return;
+
+            const active = Lampa.Activity.active();
+            if (!active || active.component !== 'main') return;
+
+            window.__stylish_menu_rebooted = true;
+            if (typeof Lampa.Activity.out === 'function') Lampa.Activity.out();
+            Lampa.Activity.push({
+                url: '',
+                title: Lampa.Lang.translate('title_main'),
+                component: 'main',
+                page: 1
+            });
+        };
+
+        if (window.appready) {
+            setTimeout(rebootMainLikeMenu, 500);
+        } else if (Lampa.Listener) {
+            const onReady = function (e) {
+                if (e && e.type === 'ready') {
+                    Lampa.Listener.remove('app', onReady);
+                    setTimeout(rebootMainLikeMenu, 500);
+                }
+            };
+            Lampa.Listener.follow('app', onReady);
+        }
     }
 
     /* ================= ХЕЛПЕРЫ ================= */
