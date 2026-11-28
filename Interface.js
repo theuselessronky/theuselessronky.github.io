@@ -78,35 +78,6 @@
                 }
             });
         }
-
-        // Однократное обновление стартового экрана Main на Android, если он открылся до загрузки плагина
-        const fixInitialMain = function () {
-            if (window.__stylish_initial_fixed) return;
-            const isAndroid = Lampa.Platform && typeof Lampa.Platform.is === 'function' && Lampa.Platform.is('android');
-            if (!isAndroid) return;
-            const active = Lampa.Activity && typeof Lampa.Activity.active === 'function' ? Lampa.Activity.active() : null;
-            if (!active || active.component !== 'main') return;
-
-            window.__stylish_initial_fixed = true;
-            Lampa.Activity.replace({
-                url: active.url || '',
-                title: active.title || Lampa.Lang.translate('title_main'),
-                component: 'main',
-                page: 1
-            });
-        };
-
-        if (window.appready) {
-            setTimeout(fixInitialMain, 400);
-        } else if (Lampa.Listener) {
-            const onReady = function (e) {
-                if (e && e.type === 'ready') {
-                    Lampa.Listener.remove('app', onReady);
-                    setTimeout(fixInitialMain, 400);
-                }
-            };
-            Lampa.Listener.follow('app', onReady);
-        }
     }
 
     /* ================= ХЕЛПЕРЫ ================= */
@@ -154,10 +125,7 @@
 				if (!item.backdrop_path) item.backdrop_path = item.still_path;
 			}
 		});
-		const first = element.results[0];
-		if (!first || !first.style || first.style.name !== 'wide') {
-			Lampa.Utils.extendItemsParams(element.results, { style: { name: 'wide' } });
-		}
+        Lampa.Utils.extendItemsParams(element.results, { style: { name: 'wide' } });
 	}	
 
     /* ================= СОСТОЯНИЕ ================= */
@@ -514,14 +482,6 @@
             onActive(card, itemData) {
                 const current = getCardData(card, itemData);
                 if (current) state.update(current);
-                if (window.__stylish_initial_fixed && !window.__stylish_focus_ok) {
-                    window.__stylish_focus_ok = true;
-                    setTimeout(function () {
-                        if (Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
-                            Lampa.Controller.toggle('content');
-                        }
-                    }, 50);
-                }
             },
             onToggle() {
                 clearTimeout(toggleTimer);
@@ -690,10 +650,6 @@
             justify-content: space-between;
             box-sizing: border-box;
             pointer-events: none;
-        }
-
-        .new-interface .items-line__body {
-            overflow: visible !important;
         }
 		
         .new-interface .items-line__head .full-person__photo,
