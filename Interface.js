@@ -458,7 +458,11 @@
             onVisible() {
                 applyEpisodeClass(card);
                 const el = typeof card.render === 'function' ? card.render(true) : null;
-                if (el && el.isConnected) updateCardTitle(card);
+                if (el && el.isConnected) {
+                    updateCardTitle(card);
+                } else {
+                    requestAnimationFrame(() => updateCardTitle(card));
+                }
             },
             onUpdate() {
                 applyEpisodeClass(card);
@@ -561,16 +565,24 @@
         const lineEl = typeof line.render === 'function' ? line.render(true) : null;
         if (lineEl && typeof MutationObserver !== 'undefined') {
             line.__newInterfaceObserver = new MutationObserver((mutations) => {
-                let hasAdd = false;
+                let hasCard = false;
                 for (let i = 0; i < mutations.length; i++) {
-                    if (mutations[i].addedNodes && mutations[i].addedNodes.length) { hasAdd = true; break; }
+                    const added = mutations[i].addedNodes;
+                    if (!added) continue;
+                    for (let j = 0; j < added.length; j++) {
+                        const n = added[j];
+                        if (n && n.nodeType === 1 && (n.classList.contains('card') || n.classList.contains('card-episode') || n.querySelector('.card, .card-episode'))) {
+                            hasCard = true;
+                            break;
+                        }
+                    }
+                    if (hasCard) break;
                 }
-                if (!hasAdd) return;
+                if (!hasCard) return;
                 clearTimeout(moTimer);
-                moTimer = setTimeout(syncDomTitles, 120);
+                moTimer = setTimeout(syncDomTitles, 150);
             });
             line.__newInterfaceObserver.observe(lineEl, { childList: true, subtree: true });
-            syncTimer = setTimeout(syncDomTitles, 250);
         }
         if (line.last) {
             const lastData = getDomCardData(line.last);
