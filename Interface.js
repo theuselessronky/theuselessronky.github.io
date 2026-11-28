@@ -21,6 +21,7 @@
 
         const mainMap = Lampa.Maker.map('Main');
         if (!mainMap || !mainMap.Items || !mainMap.Create) return;
+
         wrap(mainMap.Items, 'onInit', function (original, args) {
             if (original) original.apply(this, args);
             this.__newInterfaceEnabled = shouldUseNewInterface(this && this.object);
@@ -78,8 +79,8 @@
             });
         }
 
-        // Незаметный перезапуск стартового экрана на Android под заставкой (сразу в момент app ready)
-        const rebootMainLikeMenu = function () {
+        // На Android при холодном старте ждём отрисовки стартовых рядов и 1 раз обновляем Главную, если «Сейчас смотрят» не успел подтянуться
+        const rebootMainLikeMenu = function (attempt) {
             if (window.__stylish_menu_rebooted) return;
             const isAndroid = Lampa.Platform && typeof Lampa.Platform.is === 'function' && Lampa.Platform.is('android');
             if (!isAndroid) return;
@@ -87,6 +88,14 @@
 
             const active = Lampa.Activity.active();
             if (!active || active.component !== 'main') return;
+
+            const activityEl = active.activity && typeof active.activity.render === 'function' ? active.activity.render(true) : null;
+            const linesCount = activityEl ? activityEl.querySelectorAll('.items-line').length : 0;
+
+            if (linesCount === 0 && attempt < 5) {
+                setTimeout(function () { rebootMainLikeMenu(attempt + 1); }, 300);
+                return;
+            }
 
             window.__stylish_menu_rebooted = true;
             if (typeof Lampa.Activity.out === 'function') Lampa.Activity.out();
@@ -99,12 +108,12 @@
         };
 
         if (window.appready) {
-            rebootMainLikeMenu();
+            setTimeout(function () { rebootMainLikeMenu(0); }, 400);
         } else if (Lampa.Listener) {
             const onReady = function (e) {
                 if (e && e.type === 'ready') {
                     Lampa.Listener.remove('app', onReady);
-                    rebootMainLikeMenu();
+                    setTimeout(function () { rebootMainLikeMenu(0); }, 400);
                 }
             };
             Lampa.Listener.follow('app', onReady);
@@ -454,11 +463,15 @@
                 const d = getData();
                 if (d) state.update(d);
             },
-			onVisible() {
-				applyEpisodeClass(card);
-				const el = typeof card.render === 'function' ? card.render(true) : null;
-				if (el && el.isConnected) updateCardTitle(card);
-			},
+            onVisible() {
+                applyEpisodeClass(card);
+                const el = typeof card.render === 'function' ? card.render(true) : null;
+                if (el && el.isConnected) {
+                    updateCardTitle(card);
+                } else {
+                    requestAnimationFrame(() => updateCardTitle(card));
+                }
+            },
             onUpdate() {
                 applyEpisodeClass(card);
                 updateCardTitle(card);
@@ -509,31 +522,7 @@
         let syncTimer = null;
         let toggleTimer = null;
 
-        line.use({
-            onInstance(card) { applyToCard(card); },
-            onActive(card, itemData) {
-                const current = getCardData(card, itemData);
-                if (current) state.update(current);
-            },
-            onToggle() {
-                clearTimeout(toggleTimer);
-                toggleTimer = setTimeout(() => {
-                    const domData = getFocusedCardData(line);
-                    if (domData) state.update(domData);
-                }, 32);
-            },
-            onDestroy() {
-                clearTimeout(moTimer);
-                clearTimeout(syncTimer);
-                clearTimeout(toggleTimer);
-                if (line.__newInterfaceObserver) {
-                    line.__newInterfaceObserver.disconnect();
-                    delete line.__newInterfaceObserver;
-                }
-                delete line.__newInterfaceLine;
-            }
-        });
-        const syncDomTitles = () => {
+         const syncDomTitles = () => {
             const lineEl = typeof line.render === 'function' ? line.render(true) : null;
             if (!lineEl || !lineEl.querySelectorAll) return;
             const cards = lineEl.querySelectorAll('.card, .card-episode');
@@ -555,19 +544,65 @@
             });
         };
 
+        line.use({
+            onInstance(card) { applyToCard(card); },
+            onActive(card, itemData) {
+                const current = getCardData(card, itemData);
+                if (current) state.update(current);
+                syncDomTitles();
+            },
+            onToggle() {
+                clearTimeout(toggleTimer);
+                toggleTimer = setTimeout(() => {
+                    const domData = getFocusedCardData(line);
+                    if (domData) state.update(domData);
+                    syncDomTitles();
+                }, 40);
+            },
+            onDestroy() {
+                clearTimeout(moTimer);
+                clearTimeout(syncTimer);
+                clearTimeout(toggleTimer);
+                if (line.__newInterfaceObserver) {
+                    line.__newInterfaceObserver.disconnect();
+                    delete line.__newInterfaceObserver;
+                }
+                delete line.__newInterfaceLine;
+            }
+        });
+
+        if (Array.isArray(line.items) && line.items.length) line.items.forEach(applyToCard);
+        syncTimer = setTimeout(() => {
+            if (Array.isArray(line.items) && line.items.length) {
+                line.items.forEach((card) => {
+                    applyToCard(card);
+                    updateCardTitle(card);
+                });
+            }
+            syncDomTitles();
+        }, 150);
+
         const lineEl = typeof line.render === 'function' ? line.render(true) : null;
         if (lineEl && typeof MutationObserver !== 'undefined') {
-		line.__newInterfaceObserver = new MutationObserver((mutations) => {
-			let hasAdd = false;
-			for (let i = 0; i < mutations.length; i++) {
-				if (mutations[i].addedNodes && mutations[i].addedNodes.length) { hasAdd = true; break; }
-			}
-		if (!hasAdd) return;
-		clearTimeout(moTimer);
-		moTimer = setTimeout(syncDomTitles, 250);
-		});
-		line.__newInterfaceObserver.observe(lineEl, { childList: true });
-
+            line.__newInterfaceObserver = new MutationObserver((mutations) => {
+                let hasCard = false;
+                for (let i = 0; i < mutations.length; i++) {
+                    const added = mutations[i].addedNodes;
+                    if (!added) continue;
+                    for (let j = 0; j < added.length; j++) {
+                        const n = added[j];
+                        if (n && n.nodeType === 1 && (n.classList.contains('card') || n.classList.contains('card-episode') || (n.querySelector && n.querySelector('.card, .card-episode')))) {
+                            hasCard = true;
+                            break;
+                        }
+                    }
+                    if (hasCard) break;
+                }
+                if (!hasCard) return;
+                clearTimeout(moTimer);
+                moTimer = setTimeout(syncDomTitles, 150);
+            });
+            line.__newInterfaceObserver.observe(lineEl, { childList: true, subtree: true });
         }
         if (line.last) {
             const lastData = getDomCardData(line.last);
@@ -764,7 +799,7 @@
             text-align: right;
         }
 		
-        /* Описание */
+        /* Описание — строго 3 строки */
         .new-interface-info__description {
             font-size: 1em;
             font-weight: 300;
@@ -774,10 +809,10 @@
             overflow: hidden;
             text-overflow: ellipsis;
             display: -webkit-box !important;
-            -webkit-line-clamp: 4;
-            line-clamp: 4;
+            -webkit-line-clamp: 3;
+            line-clamp: 3;
             -webkit-box-orient: vertical;
-            max-height: 6.9em !important;
+            max-height: 5.75em !important;
             text-align: right;
             width: fit-content;
             max-width: 100%;
@@ -1024,7 +1059,7 @@
             }
             this.load(data);
         }
-        truncateDescription(text, maxChars = 180) {
+        truncateDescription(text, maxChars = 135) {
             if (!text) return '';
             if (text.length <= maxChars) return text;
             let cut = text.slice(0, maxChars);
