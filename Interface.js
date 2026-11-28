@@ -79,8 +79,8 @@
             });
         }
 
-        // На Android при холодном старте имитируем штатный переход «Главная» (как клик по меню), если стартовый экран открылся без плагина
-        const rebootMainLikeMenu = function () {
+        // На Android при холодном старте ждём отрисовки стартовых рядов и 1 раз обновляем Главную, если «Сейчас смотрят» не успел подтянуться
+        const rebootMainLikeMenu = function (attempt) {
             if (window.__stylish_menu_rebooted) return;
             const isAndroid = Lampa.Platform && typeof Lampa.Platform.is === 'function' && Lampa.Platform.is('android');
             if (!isAndroid) return;
@@ -88,6 +88,15 @@
 
             const active = Lampa.Activity.active();
             if (!active || active.component !== 'main') return;
+
+            const activityEl = active.activity && typeof active.activity.render === 'function' ? active.activity.render(true) : null;
+            const linesCount = activityEl ? activityEl.querySelectorAll('.items-line').length : 0;
+
+            // Ждём пока Lampa загрузит базовые ряды на старте (до 5 попыток с шагом 300 мс)
+            if (linesCount === 0 && attempt < 5) {
+                setTimeout(function () { rebootMainLikeMenu(attempt + 1); }, 300);
+                return;
+            }
 
             window.__stylish_menu_rebooted = true;
             if (typeof Lampa.Activity.out === 'function') Lampa.Activity.out();
@@ -100,12 +109,12 @@
         };
 
         if (window.appready) {
-            setTimeout(rebootMainLikeMenu, 500);
+            setTimeout(function () { rebootMainLikeMenu(0); }, 400);
         } else if (Lampa.Listener) {
             const onReady = function (e) {
                 if (e && e.type === 'ready') {
                     Lampa.Listener.remove('app', onReady);
-                    setTimeout(rebootMainLikeMenu, 500);
+                    setTimeout(function () { rebootMainLikeMenu(0); }, 400);
                 }
             };
             Lampa.Listener.follow('app', onReady);
