@@ -821,7 +821,7 @@
             text-align: right;
         }
 		
-        /* Описание — строго 3 строки */
+        /* Описание — строго 3 строки с равным отступом сверху и снизу */
         .new-interface-info__description {
             font-size: 1em;
             font-weight: 300;
@@ -834,12 +834,12 @@
             -webkit-line-clamp: 3;
             line-clamp: 3;
             -webkit-box-orient: vertical;
-            max-height: 5.75em !important;
+            max-height: 6.25em !important;
             text-align: right;
             width: fit-content;
             max-width: 100%;
             background: rgba(0, 0, 0, 0.38);
-            padding: 0.7em 1.6em;
+            padding: 0.95em 1.6em;
             border-radius: 20px;
             box-sizing: border-box;
         }
