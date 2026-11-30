@@ -303,6 +303,13 @@
                 return out;
             }
 
+            function cleanPageHeading(raw) {
+                return String(raw || '')
+                    .replace(/\s*\(\d{4}[^)]*\).*$/i, '')
+                    .replace(/\s*(?:смотреть онлайн|все серии|бесплатно|в хорошем качестве).*$/i, '')
+                    .trim();
+            }
+
             function tryPages(links, i, ok, fail) {
                 if (i >= links.length) return fail();
                 var net = getText(links[i], function (page) {
@@ -311,13 +318,27 @@
                     var aggr = (/data-aggregator="\s*([a-z0-9_-]+)\s*"/i.exec(page) || [])[1];
                     var og = (/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i.exec(page) || [])[1];
                     var h1 = (/<h1[^>]*>([^<]+)<\/h1>/i.exec(page) || [])[1];
-                    var pageTitle = norm(decodeEntities(og || h1 || ''));
 
-                    if (titleId) {
-                        var matched = !pageTitle || !want.length || want.some(function (w) {
-                            return pageTitle.indexOf(w) !== -1 || w.indexOf(pageTitle) !== -1;
+                    var rawCandidates = [og, h1].filter(Boolean);
+                    var titleCandidates = [];
+                    rawCandidates.forEach(function (raw) {
+                        var dec = decodeEntities(raw);
+                        dec.split(/\s*\/\s*/).forEach(function (part) {
+                            var n = norm(cleanPageHeading(part));
+                            if (n && titleCandidates.indexOf(n) === -1) titleCandidates.push(n);
                         });
-                        if (matched) return ok(titleId, pub, aggr);
+                    });
+
+                    var searchYear = parseInt(String(card.release_date || card.first_air_date || '').slice(0, 4), 10) || 0;
+                    var pageYearMatch = /\((\d{4})\)/.exec(decodeEntities(og || h1 || ''));
+                    var pageYear = pageYearMatch ? parseInt(pageYearMatch[1], 10) : 0;
+
+                    if (titleId && titleCandidates.length && want.length) {
+                        var titleExact = want.some(function (w) {
+                            return titleCandidates.indexOf(w) !== -1;
+                        });
+                        var yearOk = !searchYear || !pageYear || Math.abs(pageYear - searchYear) <= 1;
+                        if (titleExact && yearOk) return ok(titleId, pub, aggr);
                     }
                     tryPages(links, i + 1, ok, fail);
                 }, function () {
@@ -725,26 +746,42 @@ function searchAnilibria(searchMovie) {
     if (!queries.length) return empty('Нет названия для поиска в AniLibria.');
 
     var want = queries.map(function (q) { return norm(q); }).filter(Boolean);
-    var searchUrl = ANILIBRIA_API + '/app/search/releases?query=' + encodeURIComponent(queries[0]);
+    var searchYear = parseInt(String(searchMovie.release_date || searchMovie.first_air_date || '').slice(0, 4), 10) || 0;
 
-    var net = getJson(searchUrl, function (list) {
-        if (destroyed) return;
-        if (!list || !(list instanceof Array) || !list.length) {
-            return empty('По запросу (' + queries[0] + ') в AniLibria нет результатов.');
+    (function tryLibriaQuery(qIdx) {
+        if (qIdx >= queries.length) {
+            return empty(Lampa.Lang.translate('online_mod_query_start') + ' (' + queries + ') ' + Lampa.Lang.translate('online_mod_query_end'));
         }
 
-        var matched = list.filter(function (c) {
-            var r = norm(c.name && c.name.main);
-            var e = norm(c.name && c.name.english);
-            var a = norm(c.name && c.name.alternative);
-            return want.some(function (w) {
-                return (r && (r.indexOf(w) !== -1 || w.indexOf(r) !== -1)) ||
-                       (e && (e.indexOf(w) !== -1 || w.indexOf(e) !== -1)) ||
-                       (a && (a.indexOf(w) !== -1 || w.indexOf(a) !== -1));
-            });
-        })[0] || list[0];
+        var searchUrl = ANILIBRIA_API + '/app/search/releases?query=' + encodeURIComponent(queries[qIdx]);
+        var net = getJson(searchUrl, function (list) {
+            if (destroyed) return;
+            if (!list || !(list instanceof Array) || !list.length) {
+                return tryLibriaQuery(qIdx + 1);
+            }
 
-        var relUrl = ANILIBRIA_API + '/anime/releases/' + encodeURIComponent(matched.id);
+            var exact = list.filter(function (c) {
+                var r = norm(c.name && c.name.main);
+                var e = norm(c.name && c.name.english);
+                var a = norm(c.name && c.name.alternative);
+                return want.some(function (w) {
+                    return (r && r === w) || (e && e === w) || (a && a === w);
+                });
+            });
+
+            if (exact.length > 1 && searchYear) {
+                var byYear = exact.filter(function (c) {
+                    return c.year && Math.abs(parseInt(c.year, 10) - searchYear) <= 1;
+                });
+                if (byYear.length) exact = byYear;
+            }
+
+            if (!exact.length) {
+                return tryLibriaQuery(qIdx + 1);
+            }
+
+            var matched = exact;
+            var relUrl = ANILIBRIA_API + '/anime/releases/' + encodeURIComponent(matched.id);
         var netRel = getJson(relUrl, function (rel) {
             if (destroyed) return;
             loading(false);
@@ -800,10 +837,11 @@ function searchAnilibria(searchMovie) {
             if (!destroyed) empty('Не удалось загрузить релиз AniLibria.');
         });
         networks.push(netRel);
-    }, function () {
-        if (!destroyed) empty('API AniLibria не ответил.');
-    });
-    networks.push(net);
+        }, function () {
+            if (!destroyed) empty('AniLibria не нашел релиз или API не отвечает.');
+        });
+        networks.push(net);
+    })(0);
 }
 
 function changeSource(newSource) {
