@@ -14,7 +14,7 @@
 
     var KEY_QUALITY = 'lordfilm_quality';   // предпочитаемое качество
     var KEY_SOURCE = 'lordfilm_source';     // выбранный источник
-    var KEY_MIRROR_ZETFLIX = 'cdn_mirror_zetflix';
+    var KEY_MIRROR_COLLAPS = 'cdn_mirror_collaps';
     var KEY_MIRROR_ANILIBRIA = 'cdn_mirror_anilibria';
     var KEY_MIRROR_ANIMEVOST = 'cdn_mirror_animevost';
     var KEY_MIRROR_LORDFILM = 'cdn_mirror_lordfilm';
@@ -74,9 +74,13 @@
         return prox + 'enc2/' + encodeURIComponent(btoa((extraParams || '') + rawUrl)) + '/' + name + '?jacred.test';
     }
 
-    function getZetflixEmbed() {
-        var base = cleanBaseUrl(Storage.get(KEY_MIRROR_ZETFLIX, ''), 'https://' + 'hidxlglk.' + 'deploy.cx');
-        return base.indexOf('/lite/zetflix') !== -1 ? base : base + '/lite/zetflix';
+    function getCollapsHosts() {
+        var custom = cleanBaseUrl(Storage.get(KEY_MIRROR_COLLAPS, ''), '');
+        var list = [];
+        if (custom) list.push(custom);
+        list.push('https://' + 'api.nextembed.ws');
+        list.push('https://' + 'api.kinogram.best');
+        return list;
     }
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
     var PUB_SHIKIMORI = 3058;               // publisher id Shikimori
@@ -528,7 +532,7 @@
         var SOURCES = [
             { name: 'filmix', title: 'Filmix' },
             { name: 'rezka', title: 'HDrezka' },
-            { name: 'zetflix', title: 'Zetflix' },
+            { name: 'collaps', title: 'Collaps' },
             { name: 'anilibria', title: 'AniLibria' },
             { name: 'animevost', title: 'AnimeVost' },
             { name: 'lordfilm', title: 'LordFilm' },
@@ -1226,110 +1230,106 @@ function parseZetflixPlaylistStr(str) {
     return pl;
 }
 
-function searchZetflix(searchMovie) {
+function searchCollaps(searchMovie) {
     var title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
     title = title.replace(/\s+\d{4}$/, '').trim();
-    var isSerial = isSerialCard(searchMovie);
-    var totalSeasons = parseInt(searchMovie.number_of_seasons, 10) || 1;
+    var imdb = String(searchMovie.imdb_id || '').trim();
+    var kpId = !object.clarification && +searchMovie.kinopoisk_id ? String(+searchMovie.kinopoisk_id) : '';
+    var hosts = getCollapsHosts();
+    var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
 
-    function loadZetflixByKp(kpId) {
-        if (!kpId || isNaN(kpId)) {
-            return empty('Не удалось определить Kinopoisk ID для Zetflix.');
+    function tryEmbed(paths, pIdx, hIdx) {
+        if (hIdx >= hosts.length) {
+            return tryEmbed(paths, pIdx + 1, 0);
+        }
+        if (pIdx >= paths.length) {
+            return empty('По запросу (' + title + ') в Collaps нет результатов.');
         }
 
-        var activeSeason = isSerial ? (choice.season + 1) : 0;
-        var url = getZetflixEmbed() + '?kinopoisk_id=' + encodeURIComponent(kpId) + (activeSeason ? '&s=' + activeSeason : '') + '&orightml=true';
-
-        var meta = $('head meta[name="referrer"]');
-        var prevRef = meta.attr('content') || 'never';
-        meta.attr('content', 'origin');
+        var baseHost = hosts[hIdx];
+        var rawUrl = baseHost + '/embed/' + paths[pIdx];
+        var proxEnc = 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/ip/';
+        var reqUrl = modProxyEnc2t(rawUrl, proxEnc);
+        var headers = isAndroid ? { 'User-Agent': BASE_UA, 'Origin': baseHost, 'Referer': baseHost + '/' } : {};
 
         var net = new Lampa.Reguest();
         net.timeout(10000);
-        net.silent(url, function (html) {
-            meta.attr('content', prevRef);
+        net["native"](reqUrl, function (str) {
             if (destroyed) return;
-            loading(false);
-
-            var cleanHtml = String(html || '').replace(/\n/g, '');
-            var find = cleanHtml.match(/Playerjs\(({.*?})\);/);
+            var clean = String(str || '').replace(/\n/g, '');
+            var find = clean.match(/makePlayer\(({.*?})\);/);
             var json = null;
             try {
-                if (find) {
-                    var idx1 = 1;
-                    json = (0, eval)('"use strict"; (function(){ var sign = function(){}; return ' + find[idx1] + '; })();');
-                }
+                var one = 1;
+                if (find) json = (0, eval)('"use strict"; (' + find[one] + ');');
             } catch (e) { }
 
-            if (!json || !json.file) {
-                return empty('По запросу (' + title + ') в Zetflix нет результатов.');
+            if (!json || (!json.playlist && !json.source)) {
+                return tryEmbed(paths, pIdx, hIdx + 1);
             }
 
-            idKey = 'zetflix:' + kpId;
-            var rawList = typeof json.file === 'string' ? [json] : json.file;
+            loading(false);
+            idKey = 'collaps:' + paths[pIdx];
             var mappedItems = [];
-            var z = 0;
+            var streamProxEnc = 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/param/Origin=' + encodeURIComponent(baseHost) + '/param/Referer=' + encodeURIComponent(baseHost + '/') + '/';
 
-            rawList.forEach(function (block) {
-                if (block.folder && Array.isArray(block.folder)) {
-                    var voiceName = block.title || block.comment || 'Озвучка';
-                    block.folder.forEach(function (ep, eIdx) {
-                        if (!ep.file) return;
-                        var parsed = parseZetflixPlaylistStr(ep.file);
-                        if (!parsed.length) return;
-                        var qMap = {};
-                        parsed.forEach(function (p) { qMap[p.label] = p.links[z]; });
-                        var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
-                        var pick = pickQuality(qMap, pref);
-                        var epNum = parseInt(String(ep.title || ep.comment || '').replace(/\D+/g, ''), 10) || (eIdx + 1);
+            function buildCollapsStream(rawHls) {
+                var u = String(rawHls || '').trim();
+                if (!u) return '';
+                if (u.indexOf('//') === 0) u = 'https:' + u;
+                u += atob('JnZw');
+                return modProxyEnc2t(u, streamProxEnc);
+            }
+
+            if (json.playlist && json.playlist.seasons) {
+                json.playlist.seasons.sort(function (a, b) { return a.season - b.season; });
+                json.playlist.seasons.forEach(function (s) {
+                    (s.episodes || []).forEach(function (ep, eIdx) {
+                        var streamUrl = buildCollapsStream(ep.hls);
+                        if (!streamUrl) return;
+                        var voices = (ep.audio && ep.audio.names) ? ep.audio.names.filter(function (n) { return n && n !== 'delete'; }) : [];
+                        var voiceStr = voices.length ? voices.slice(0, 3).join(', ') : 'Мультизвук';
+                        var epNum = parseInt(ep.episode, 10) || (eIdx + 1);
 
                         mappedItems.push({
-                            vkId: 'zf_' + kpId + '_s' + activeSeason + '_e' + epNum + '_' + voiceName,
-                            season: activeSeason || 1,
+                            vkId: 'col_' + paths[pIdx] + '_s' + s.season + '_e' + epNum,
+                            season: parseInt(s.season, 10) || 1,
                             episode: epNum,
-                            voiceStudio: voiceName,
+                            voiceStudio: voiceStr,
                             voiceType: '',
-                            _directStream: pick ? pick.url : '',
-                            _directQualities: qMap
+                            _directStream: streamUrl,
+                            _directQualities: { 'HLS': streamUrl }
                         });
                     });
-                } else if (block.file) {
-                    var parsedMovie = parseZetflixPlaylistStr(block.file);
-                    if (!parsedMovie.length) return;
-                    var qMapM = {};
-                    parsedMovie.forEach(function (p) { qMapM[p.label] = p.links[z]; });
-                    var prefM = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
-                    var pickM = pickQuality(qMapM, prefM);
-                    var mVoice = block.title || block.comment || title;
-
+                });
+            } else if (json.source) {
+                var movieStream = buildCollapsStream(json.source.hls);
+                if (movieStream) {
+                    var mVoices = (json.source.audio && json.source.audio.names) ? json.source.audio.names.filter(function (n) { return n && n !== 'delete'; }) : [];
+                    var mVoiceStr = mVoices.length ? mVoices.slice(0, 3).join(', ') : (json.title || title);
                     mappedItems.push({
-                        vkId: 'zf_' + kpId + '_' + mVoice,
+                        vkId: 'col_' + paths[pIdx] + '_movie',
                         season: 1,
                         episode: 1,
-                        voiceStudio: mVoice,
+                        voiceStudio: mVoiceStr,
                         voiceType: '',
-                        _directStream: pickM ? pickM.url : '',
-                        _directQualities: qMapM
+                        _directStream: movieStream,
+                        _directQualities: { 'HLS': movieStream }
                     });
                 }
-            });
+            }
 
             if (!mappedItems.length) {
-                return empty('Потоки Zetflix недоступны.');
+                return tryEmbed(paths, pIdx, hIdx + 1);
             }
 
             buildExtract({
-                isSerial: isSerial,
-                titleName: title,
+                isSerial: Boolean(json.playlist && json.playlist.seasons),
+                titleName: json.title || title,
                 items: mappedItems
             });
 
-            if (isSerial && totalSeasons > 1) {
-                var allSeasons = [];
-                for (var s = 1; s <= totalSeasons; s++) allSeasons.push(s);
-                extract.seasons = allSeasons;
-            }
-
+            var z = 0;
             var entries = filtred();
             entries.forEach(function (entry) {
                 var found = mappedItems.filter(function (m) { return m.vkId === entry.vkId; })[z];
@@ -1341,50 +1341,39 @@ function searchZetflix(searchMovie) {
 
             append(entries);
         }, function () {
-            meta.attr('content', prevRef);
-            if (!destroyed) empty('Zetflix не ответил.');
-        }, false, { dataType: 'text' });
+            if (!destroyed) tryEmbed(paths, pIdx, hIdx + 1);
+        }, false, { dataType: 'text', headers: headers });
         networks.push(net);
     }
 
-    if (!object.clarification && +searchMovie.kinopoisk_id) {
-        return loadZetflixByKp(+searchMovie.kinopoisk_id);
+    var searchPaths = [];
+    if (kpId) searchPaths.push('kp/' + encodeURIComponent(kpId));
+    if (imdb) searchPaths.push('imdb/' + encodeURIComponent(imdb));
+
+    if (searchPaths.length) {
+        return tryEmbed(searchPaths, 0, 0);
     }
 
-    var kpPath = (!object.clarification && searchMovie.imdb_id)
-        ? ('/api/v2.2/films?imdbId=' + encodeURIComponent(searchMovie.imdb_id))
-        : ('/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(title));
-
-    (function tryKpReq(kIdx, viaProx) {
-        if (kIdx >= KP_KEYS.length) {
-            if (!viaProx) return tryKpReq(0, true);
-            return empty('Не удалось получить Kinopoisk ID для Zetflix.');
+    // Если нет ни KP ID, ни IMDb ID — пробуем получить KP ID через поиск Кинопоиска
+    var kpNet = new Lampa.Reguest();
+    kpNet.timeout(8000);
+    var z = 0;
+    kpNet.silent(KP_PROXY + KP_UNOFFICIAL_API + '/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(title), function (json) {
+        if (destroyed) return;
+        var list = (json && (json.items || json.films)) || [];
+        var first = list[z];
+        var foundKp = first && (first.kinopoiskId || first.filmId);
+        if (foundKp) {
+            searchMovie.kinopoisk_id = foundKp;
+            return tryEmbed(['kp/' + encodeURIComponent(foundKp)], 0, 0);
         }
-        var kpNet = new Lampa.Reguest();
-        kpNet.timeout(8000);
-        var fullKpUrl = (viaProx ? KP_PROXY : '') + KP_UNOFFICIAL_API + kpPath;
-        kpNet.silent(fullKpUrl, function (json) {
-            if (destroyed) return;
-            var list = (json && (json.items || json.films)) || [];
-            var z = 0;
-            var first = list[z];
-            var foundKp = first && (first.kinopoiskId || first.filmId);
-            if (foundKp) {
-                searchMovie.kinopoisk_id = foundKp;
-                return loadZetflixByKp(foundKp);
-            }
-            if (!object.clarification && searchMovie.imdb_id && kpPath.indexOf('imdbId') !== -1) {
-                kpPath = '/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(title);
-                return tryKpReq(0, viaProx);
-            }
-            empty('Фильм не найден в базе Кинопоиска для Zetflix.');
-        }, function () {
-            if (!destroyed) tryKpReq(kIdx + 1, viaProx);
-        }, false, {
-            headers: { 'X-API-KEY': KP_KEYS[kIdx] }
-        });
-        networks.push(kpNet);
-    })(0, false);
+        empty('По запросу (' + title + ') в Collaps нет результатов.');
+    }, function () {
+        if (!destroyed) empty('Не удалось определить ID для Collaps.');
+    }, false, {
+        headers: { 'X-API-KEY': KP_KEYS[z] }
+    });
+    networks.push(kpNet);
 }
 
 var filmixState = {
@@ -1668,7 +1657,7 @@ call(element);
 } else error();
 }, function () {
 if (!destroyed) error();
-}, post, { withCredentials: true, headers: getRezkaHeaders() });
+}, post, { withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: getRezkaHeaders() });
 networks.push(net);
 }
 function renderRezkaEpisodes() {
@@ -1751,7 +1740,7 @@ function fetchRezkaVoiceEpisodes(call) {
         call();
     }, function () {
         call();
-    }, post, { withCredentials: true, headers: getRezkaHeaders() });
+    }, post, { withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: getRezkaHeaders() });
     networks.push(net);
 }
 
@@ -1833,7 +1822,7 @@ function searchRezka(searchMovie) {
             fetchRezkaVoiceEpisodes(renderRezkaEpisodes);
         }, function () {
             if (!destroyed) empty('Страница HDrezka не ответила.');
-        }, false, { dataType: 'text', withCredentials: true, headers: headers });
+        }, false, { dataType: 'text', withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: headers });
         networks.push(netP);
     }
 
@@ -1883,7 +1872,7 @@ function searchRezka(searchMovie) {
         _this.start(true);
     }, function () {
         if (!destroyed) empty('Поиск HDrezka не ответил (проверьте зеркало в настройках).');
-    }, 'q=' + encodeURIComponent(title), { dataType: 'text', withCredentials: true, headers: headers });
+    }, 'q=' + encodeURIComponent(title), { dataType: 'text', withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: headers });
     networks.push(netS);
 }
 function changeSource(newSource) {
@@ -1941,8 +1930,8 @@ this.search = function () {
         return searchRezka(searchMovie);
     }
 
-    if (currentSource === 'zetflix') {
-        return searchZetflix(searchMovie);
+        if (currentSource === 'collaps') {
+        return searchCollaps(searchMovie);
     }
 
     if (currentSource === 'animevost') {
@@ -2009,20 +1998,15 @@ this.search = function () {
                             return fetchRezkaVoiceEpisodes(renderRezkaEpisodes);
                         }
                         append(filtred());
-                    } else if (a.stype == 'season') {
+                                       } else if (a.stype == 'season') {
                         choice.season = b.index;
                         closeFilter();
-                        if (currentSource === 'zetflix') {
-                            _this.activity.loader(true);
-                            reset();
-                            return searchZetflix(object.movie);
-                        }
                         if (currentSource === 'rezka') {
                             return renderRezkaEpisodes();
                         }
                         buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
                         append(filtred());
-} else if (a.stype == 'quality') {
+                    } else if (a.stype == 'quality') {
     forcedQuality = b.key;
     buildFilter();
     closeFilter();
@@ -2196,15 +2180,15 @@ networks = null;
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
             param: {
-                name: KEY_MIRROR_ZETFLIX,
+                name: KEY_MIRROR_COLLAPS,
                 placeholder: 'Нажмите, чтобы ввести',
                 type: 'input',
                 values: '',
-                default: 'https://' + 'hidxlglk.' + 'deploy.cx'
+                default: ''
             },
             field: {
-                name: 'Зеркало Zetflix',
-                description: 'Домен ретранслятора Zetflix (по умолчанию https://deploy.cx)'
+                name: 'Зеркало Collaps',
+                description: 'Необязательно. По умолчанию используются api.nextembed.ws и api.kinogram.best'
             }
         });
 
@@ -2305,10 +2289,11 @@ networks = null;
                 var host = getRezkaMirror();
                 var post = 'login_name=' + encodeURIComponent(Storage.get(KEY_REZKA_NAME, '')) +
                     '&login_password=' + encodeURIComponent(Storage.get(KEY_REZKA_PASS, '')) + '&login_not_save=0';
+                               var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
                 var net = new Lampa.Reguest();
                 net.timeout(8000);
-                var loginEnc = 'param/Origin=' + encodeURIComponent(host) + '/param/Referer=' + encodeURIComponent(host + '/') + '/param/User-Agent=' + encodeURIComponent(BASE_UA) + '/';
-				net["native"](modProxyEnc2t(host + '/ajax/login/', loginEnc), function (res) {
+                var loginEnc = 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/cookie_plus/param/Cookie=/';
+                net["native"](modProxyEnc2t(host + '/ajax/login/', loginEnc), function (res) {
                     var body = res && res.body ? res.body : res;
                     if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
                     if (!body || !body.success) {
@@ -2332,7 +2317,7 @@ networks = null;
                 }, function () {
                     st.removeClass('active error wait').addClass('error');
                     Noty.show('HDrezka: ошибка соединения с зеркалом');
-                }, post, { headers: { 'User-Agent': BASE_UA }, returnHeaders: true, withCredentials: true });
+                }, post, { headers: isAndroid ? { 'User-Agent': BASE_UA } : {}, returnHeaders: isAndroid, withCredentials: isAndroid });
             }
         });
 
