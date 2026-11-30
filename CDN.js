@@ -1045,7 +1045,7 @@ function decodeKodikUrl(str) {
 }
 
 function kodikProxyWrap(url) {
-    return KODIK_PROXY_URL + encodeURIComponent(url);
+    return KODIK_PROXY_URL + url;
 }
 
 function getKodikStream(element, call, error) {
@@ -1089,7 +1089,7 @@ function getKodikStream(element, call, error) {
             function postFtor(postUrl, allowFtorRetry) {
                 var netFtor = new Lampa.Reguest();
                 netFtor.timeout(10000);
-                netFtor.silent(postUrl, function (res) {
+                netFtor["native"](postUrl, function (res) {
                     if (destroyed) return;
                     var links = res && res.links;
                     if (!links) return error('пустые ссылки Kodik');
