@@ -766,7 +766,7 @@ networks = null;
 
     var BUTTON_HTML =
         '<div class="full-start__button selector view--online lordfilm--button" data-subtitle="кино и аниме CDN">' +
-        '  <svg xmlns="http://w3.org" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v12h14V6H5zm4 2.5 6 3.5-6 3.5v-7z"/></svg>' +
+        '  <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v12h14V6H5zm4 2.5 6 3.5-6 3.5v-7z"/></svg>' +
         '  <span>CDN</span>' +
         '</div>';
 
@@ -874,19 +874,14 @@ networks = null;
     // внутренности для тестов
     window.lordfilm_online_internal = {
         norm: norm,
-        yearOf: yearOf,
         isSerialCard: isSerialCard,
         flagOn: flagOn,
-        voiceWeight: voiceWeight,
-        bestVoice: bestVoice,
         voiceLabel: voiceLabel,
         sourcesToQuality: sourcesToQuality,
         pickQuality: pickQuality,
-        groupSeasons: groupSeasons,
         playlistUrlImdb: playlistUrlImdb,
         playlistUrlKp: playlistUrlKp,
         videoUrl: videoUrl,
-        eachLimit: eachLimit,
         PLAPI: PLAPI,
         PUB: PUB
     };
