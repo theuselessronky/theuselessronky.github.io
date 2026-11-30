@@ -15,17 +15,21 @@
     var KEY_QUALITY = 'lordfilm_quality';   // предпочитаемое качество
     var KEY_SOURCE = 'lordfilm_source';     // выбранный источник
     var KEY_KODIK_PROXY = 'cdn_kodik_proxy';
+    var KEY_KODIK_TOKEN = 'cdn_kodik_token';
     var KEY_MIRROR_KODIK = 'cdn_mirror_kodik';
     var KEY_MIRROR_ANILIBRIA = 'cdn_mirror_anilibria';
     var KEY_MIRROR_LORDFILM = 'cdn_mirror_lordfilm';
     var KEY_MIRROR_SHIKIMORI = 'cdn_mirror_shikimori';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
-    var KODIK_TOKEN = '447d179e875efe44217f20d1ee2146be';
     var KODIK_PROXIES = [
-        'https://' + 'api.allorigins.win' + '/raw?url=',
         'https://' + 'corsproxy.io' + '/?url='
     ];
+
+    function getKodikToken() {
+        var t = String(Storage.get(KEY_KODIK_TOKEN, '') || '').trim();
+        return t || 'b7cc4293ed475c4ad1fd599d114f4435';
+    }
 
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
     var PUB_SHIKIMORI = 3058;               // publisher id Shikimori
@@ -1494,6 +1498,21 @@ networks = null;
                 description: 'Домен API Kodik (по умолчанию https://kodik-api.com)'
             }
         });
+		
+		        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: {
+                name: KEY_KODIK_TOKEN,
+                type: 'input',
+                values: '',
+                default: 'b7cc4293ed475c4ad1fd599d114f4435'
+            },
+            field: {
+                name: 'Токен Kodik API',
+                description: 'Публичный или собственный токен доступа к API Kodik'
+            }
+        });
+
 
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
