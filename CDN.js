@@ -24,22 +24,20 @@
     var ANIXART_MIRROR = 'https://' + 'anixart.site';
 
     function ensureTemplates() {
-        if (!Lampa.Template.get('cdn_mod_item', {}, true)) {
-            Lampa.Template.add('cdn_mod_item',
-                '<div class="online selector">' +
-                '  <div class="online__body">' +
-                '    <div style="position: absolute;left: 0;top: -0.3em;width: 2.4em;height: 2.4em">' +
-                '      <svg style="height: 2.4em; width: 2.4em;" viewBox="0 0 128 128" fill="none" xmlns="http://' + 'www.w3.org' + '/2000/svg">' +
-                '        <circle cx="64" cy="64" r="56" stroke="white" stroke-width="16"/>' +
-                '        <path d="M90.5 64.3827L50 87.7654L50 41L90.5 64.3827Z" fill="white"/>' +
-                '      </svg>' +
-                '    </div>' +
-                '    <div class="online__title" style="padding-left: 2.1em;">{title}</div>' +
-                '    <div class="online__quality" style="padding-left: 3.4em;">{quality}{info}</div>' +
-                '  </div>' +
-                '</div>'
-            );
-        }
+        Lampa.Template.add('cdn_mod_item',
+            '<div class="online selector">' +
+            '  <div class="online__body">' +
+            '    <div style="position: absolute;left: 0;top: -0.3em;width: 2.4em;height: 2.4em">' +
+            '      <svg style="height: 2.4em; width: 2.4em;" viewBox="0 0 128 128" fill="none" xmlns="http://' + 'www.w3.org' + '/2000/svg">' +
+            '        <circle cx="64" cy="64" r="56" stroke="white" stroke-width="16"/>' +
+            '        <path d="M90.5 64.3827L50 87.7654L50 41L90.5 64.3827Z" fill="white"/>' +
+            '      </svg>' +
+            '    </div>' +
+            '    <div class="online__title" style="padding-left: 2.1em;">{title}</div>' +
+            '    <div class="online__quality" style="padding-left: 3.4em;">{quality}{info}</div>' +
+            '  </div>' +
+            '</div>'
+        );
     }
 
     // ------------------------------------------------------------------
