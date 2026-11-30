@@ -351,6 +351,11 @@
 
     function component(object) {
         var self = this;
+        object = object || {};
+        if (!object.search) object.search = (object.movie && (object.movie.title || object.movie.name)) || '';
+        if (!object.search_one) object.search_one = object.search;
+        if (!object.search_two) object.search_two = (object.movie && (object.movie.original_title || object.movie.original_name)) || object.search;
+
         var explorer = new Lampa.Explorer(object);
         var scroll = new Lampa.Scroll({ mask: true, over: true });
         var filter = new Lampa.Filter(object);
@@ -761,13 +766,16 @@ networks = null;
         '</div>';
 
     function openLordFilm(movie) {
+        var title = movie.title || movie.name || '';
         Lampa.Component.add('lordfilm_online', component);
         Lampa.Activity.push({
             url: '',
             title: 'LordFilm',
             component: 'lordfilm_online',
             movie: movie,
-            search: movie.title || movie.name || '',
+            search: title,
+            search_one: title,
+            search_two: movie.original_title || movie.original_name || title,
             page: 1
         });
     }
@@ -837,6 +845,7 @@ networks = null;
     // ------------------------------------------------------------------
 
     function init() {
+        Lampa.Component.add('lordfilm_online', component);
         registerSettings();
 
         Lampa.Listener.follow('full', function (e) {
