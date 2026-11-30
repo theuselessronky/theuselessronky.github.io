@@ -23,10 +23,10 @@
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
     var KODIK_TOKEN = '447d179e875efe44217f20d1ee2146be';
     var KODIK_PROXIES = [
-        'https://' + 'cors.nb557.' + 'workers.dev/',
-        'https://' + 'cors.fx666.' + 'workers.dev/',
-        'https://' + 'cors.nb557.' + 'deno.net/'
+        'https://' + 'api.allorigins.win' + '/raw?url=',
+        'https://' + 'corsproxy.io' + '/?url='
     ];
+
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
     var PUB_SHIKIMORI = 3058;               // publisher id Shikimori
     var PUB = PUB_LORDFILM;
@@ -1048,20 +1048,16 @@ function decodeKodikUrl(str) {
     }
 }
 
-function kodikNativeReq(url, dataType, postData, onOk, onErr) {
+function kodikNativeReq(url, dataType, postData, onOk, onErr, customTimeout) {
     var net = new Lampa.Reguest();
-    net.timeout(8000);
+    net.timeout(customTimeout || 6000);
     net["native"](url, onOk, onErr, postData || false, { dataType: dataType });
     networks.push(net);
     return net;
 }
 
 function kodikWrapEnc(proxyBase, rawUrl) {
-    var pos = rawUrl.indexOf('/');
-    if (pos !== -1 && rawUrl.charAt(pos + 1) === '/') pos++;
-    var part1 = pos !== -1 ? rawUrl.substring(0, pos + 1) : '';
-    var part2 = pos !== -1 ? rawUrl.substring(pos + 1) : rawUrl;
-    return proxyBase + 'enc/' + encodeURIComponent(btoa('param/Origin=/param/Referer=/' + part1)) + '/' + part2;
+    return proxyBase + encodeURIComponent(rawUrl);
 }
 
 function kodikSmartReq(rawUrl, dataType, postData, useProxy, onOk, onErr) {
@@ -1072,9 +1068,9 @@ function kodikSmartReq(rawUrl, dataType, postData, useProxy, onOk, onErr) {
             if (idx >= KODIK_PROXIES.length) return onErr && onErr();
             kodikNativeReq(kodikWrapEnc(KODIK_PROXIES[idx], rawUrl), dataType, postData, onOk, function () {
                 if (!destroyed) tryProx(idx + 1);
-            });
+            }, 6000);
         })(0);
-    });
+    }, useProxy ? 2500 : 6000);
 }
 
 function getKodikStream(element, call, error) {
@@ -1434,16 +1430,17 @@ networks = null;
             openLordFilm(e.data.movie);
         });
 
-        // после online_mod / free-online, иначе после торрентов, иначе в контейнер
-        var modbtn = body.find('.view--online_mod');
-        var freebtn = body.find('.free-online--button');
-        var torrent = body.find('.view--torrent');
+        // ставим кнопку CDN первой в списке кнопок карточки (и на Android, и в веб-версии)
+        var newBtns = body.find('.full-start-new__buttons');
+        var oldBtns = body.find('.full-start__buttons');
         var container = body.find('.buttons--container');
-        if (modbtn.length) modbtn.after(btn);
-        else if (freebtn.length) freebtn.after(btn);
-        else if (torrent.length) torrent.after(btn);
-        else if (container.length) container.append(btn);
-        else body.find('.full-start-new__buttons').append(btn);
+        if (newBtns.length) newBtns.prepend(btn);
+        else if (oldBtns.length) oldBtns.prepend(btn);
+        else if (container.length) container.prepend(btn);
+        else {
+            var firstBtn = body.find('.full-start__button').first();
+            if (firstBtn.length) firstBtn.before(btn);
+        }
     }
 
     // ------------------------------------------------------------------
