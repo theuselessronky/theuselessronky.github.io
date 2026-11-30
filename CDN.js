@@ -843,69 +843,98 @@ function showAnilibriaSimilars(items, fallbackTitle) {
 
 function searchAnilibria(searchMovie) {
     var queries = [];
-    if (searchMovie.title) queries.push(searchMovie.title);
-    if (searchMovie.name && queries.indexOf(searchMovie.name) === -1) queries.push(searchMovie.name);
-    if (searchMovie.original_title && queries.indexOf(searchMovie.original_title) === -1) queries.push(searchMovie.original_title);
-    if (searchMovie.original_name && queries.indexOf(searchMovie.original_name) === -1) queries.push(searchMovie.original_name);
+    function addQ(q) {
+        if (!q || typeof q !== 'string') return;
+        // Очищаем год в конце подсказки поиска ("ДжоДжо 2012" -> "ДжоДжо")
+        var clean = q.replace(/\s+\d{4}$/, '').trim();
+        if (clean && queries.indexOf(clean) === -1) queries.push(clean);
+    }
 
-    if (!queries.length) return empty('Нет названия для поиска в AniLibria.');
+    if (searchMovie._priorityQuery) addQ(searchMovie._priorityQuery);
+    addQ(searchMovie.title);
+    addQ(searchMovie.name);
+    addQ(searchMovie.original_title);
+    addQ(searchMovie.original_name);
 
-    var want = queries.map(function (q) { return norm(q); }).filter(Boolean);
     var searchYear = parseInt(String(searchMovie.release_date || searchMovie.first_air_date || '').slice(0, 4), 10) || 0;
 
-    (function tryLibriaQuery(qIdx) {
-        if (qIdx >= queries.length) {
-            return empty(Lampa.Lang.translate('online_mod_query_start') + ' (' + (queries[0] || '') + ') ' + Lampa.Lang.translate('online_mod_query_end'));
-        }
+    function runLibriaQueries() {
+        if (!queries.length) return empty('Нет названия для поиска в AniLibria.');
+        var want = queries.map(function (q) { return norm(q); }).filter(Boolean);
 
-        var searchUrl = ANILIBRIA_API + '/app/search/releases?query=' + encodeURIComponent(queries[qIdx]);
-        var net = getJson(searchUrl, function (list) {
-            if (destroyed) return;
-            if (!list || !(list instanceof Array) || !list.length) {
-                return tryLibriaQuery(qIdx + 1);
+        (function tryLibriaQuery(qIdx) {
+            if (qIdx >= queries.length) {
+                return empty(Lampa.Lang.translate('online_mod_query_start') + ' (' + (queries[0] || '') + ') ' + Lampa.Lang.translate('online_mod_query_end'));
             }
 
-            // 1. Ищем точное совпадение (как equalAnyTitle в online_mod)
-            var exact = list.filter(function (c) {
-                var r = norm(c.name && c.name.main);
-                var e = norm(c.name && c.name.english);
-                var a = norm(c.name && c.name.alternative);
-                return want.some(function (w) {
-                    return (r && r === w) || (e && e === w) || (a && a === w);
+            var searchUrl = ANILIBRIA_API + '/app/search/releases?query=' + encodeURIComponent(queries[qIdx]);
+            var net = getJson(searchUrl, function (list) {
+                if (destroyed) return;
+                if (!list || !(list instanceof Array) || !list.length) {
+                    return tryLibriaQuery(qIdx + 1);
+                }
+
+                // 1. Точное совпадение названия
+                var exact = list.filter(function (c) {
+                    var r = norm(c.name && c.name.main);
+                    var e = norm(c.name && c.name.english);
+                    var a = norm(c.name && c.name.alternative);
+                    return want.some(function (w) {
+                        return (r && r === w) || (e && e === w) || (a && a === w);
+                    });
                 });
+
+                if (exact.length > 1 && searchYear) {
+                    var byYear = exact.filter(function (c) {
+                        return c.year && Math.abs(parseInt(c.year, 10) - searchYear) <= 1;
+                    });
+                    if (byYear.length) exact = byYear;
+                }
+
+                if (exact.length === 1) {
+                    return loadAnilibriaRelease(exact[0].id, queries[qIdx]);
+                }
+
+                // 2. Показываем папки выбора частей/сезонов, если нашлись релевантные релизы (как в online_mod)
+                var relevant = exact.length > 1 ? exact : list.filter(function (c) {
+                    var r = norm(c.name && c.name.main);
+                    var e = norm(c.name && c.name.english);
+                    var a = norm(c.name && c.name.alternative);
+                    return want.some(function (w) {
+                        return w.length >= 4 && ((r && r.indexOf(w) !== -1) || (e && e.indexOf(w) !== -1) || (a && a.indexOf(w) !== -1));
+                    });
+                });
+
+                if (relevant.length) {
+                    return showAnilibriaSimilars(relevant, queries[qIdx]);
+                }
+
+                tryLibriaQuery(qIdx + 1);
+            }, function () {
+                if (!destroyed) empty('AniLibria не нашел релиз или API не отвечает.');
             });
+            networks.push(net);
+        })(0);
+    }
 
-            if (exact.length > 1 && searchYear) {
-                var byYear = exact.filter(function (c) {
-                    return c.year && Math.abs(parseInt(c.year, 10) - searchYear) <= 1;
-                });
-                if (byYear.length) exact = byYear;
+    // Подтягиваем английское название из TMDB, так как для аниме original_name часто на японском (кандзи)
+    if (searchMovie.id && (searchMovie.source === 'tmdb' || searchMovie.source === 'cub') && typeof Lampa.TMDB !== 'undefined' && Lampa.TMDB.api) {
+        var tmdbType = isSerialCard(searchMovie) ? 'tv' : 'movie';
+        var tmdbUrl = Lampa.TMDB.api(tmdbType + '/' + searchMovie.id + '?api_key=4ef0d7355d9ffb5151e987764708ce96&language=en-US');
+        var netTmdb = getJson(tmdbUrl, function (meta) {
+            if (meta) {
+                addQ(meta.title);
+                addQ(meta.name);
             }
-
-            if (exact.length === 1) {
-                return loadAnilibriaRelease(exact[0].id, queries[qIdx]);
-            }
-
-            // 2. Если точного одиночного совпадения нет — проверяем включение всего искомого названия целиком (для многосезонных аниме вроде "ДжоДжо")
-            var relevant = exact.length > 1 ? exact : list.filter(function (c) {
-                var r = norm(c.name && c.name.main);
-                var e = norm(c.name && c.name.english);
-                var a = norm(c.name && c.name.alternative);
-                return want.some(function (w) {
-                    return w.length >= 5 && ((r && r.indexOf(w) !== -1) || (e && e.indexOf(w) !== -1) || (a && a.indexOf(w) !== -1));
-                });
-            });
-
-            if (relevant.length) {
-                return showAnilibriaSimilars(relevant, queries[qIdx]);
-            }
-
-            tryLibriaQuery(qIdx + 1);
+            runLibriaQueries();
         }, function () {
-            if (!destroyed) empty('AniLibria не нашел релиз или API не отвечает.');
-        });
-        networks.push(net);
-    })(0);
+            runLibriaQueries();
+        }, 4000);
+        networks.push(netTmdb);
+        return;
+    }
+
+    runLibriaQueries();
 }
 
 function changeSource(newSource) {
@@ -921,16 +950,39 @@ this.search = function () {
     reset();
     extract = { isSerial: false, titleName: '', items: [], seasons: [], voices: [] };
     buildFilter();
-    var searchMovie = object.clarification
-        ? Object.assign({}, object.movie, {
-            title: object.search,
-            name: object.search,
-            original_title: '',
-            original_name: '',
-            imdb_id: '',
-            alternative_titles: null
-        })
-        : object.movie;
+
+    var searchMovie = object.movie;
+    if (object.clarification && object.search) {
+        var qNorm = norm(object.search);
+        var cardTitles = [
+            object.movie && object.movie.title,
+            object.movie && object.movie.name,
+            object.movie && object.movie.original_title,
+            object.movie && object.movie.original_name
+        ].filter(Boolean).map(norm);
+
+        // Если выбрана одна из подсказок самой карточки — сохраняем все её метаданные и IMDb, но выбранное название ставим первым
+        var isCardVariant = cardTitles.some(function (t) {
+            return t && (qNorm.indexOf(t) !== -1 || t.indexOf(qNorm) !== -1);
+        });
+
+        if (isCardVariant) {
+            searchMovie = Object.assign({}, object.movie, {
+                _priorityQuery: object.search
+            });
+        } else {
+            // Если пользователь ввёл название другого фильма вручную
+            searchMovie = Object.assign({}, object.movie, {
+                _priorityQuery: object.search,
+                title: object.search,
+                name: object.search,
+                original_title: '',
+                original_name: '',
+                imdb_id: '',
+                alternative_titles: null
+            });
+        }
+    }
 
     if (currentSource === 'anilibria') {
         return searchAnilibria(searchMovie);
