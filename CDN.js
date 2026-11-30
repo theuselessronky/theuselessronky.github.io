@@ -18,11 +18,13 @@
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
     var ANILIBRIA_API = 'https://' + 'api.anilibria.app' + '/api/v1';
+    var KODIK_API = 'https://' + 'kodikapi.com';
+    var KODIK_TOKEN = '447d179e875efe44217f20d1ee2146be';
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
-    var PUB_ANIXART = 1103;                 // publisher id Anixart
+    var PUB_ANIMEGO = 1103;                 // fallback publisher id AnimeGO
     var PUB = PUB_LORDFILM;
     var MIRROR = 'https://' + 'lordfilm-baza.info';
-    var ANIXART_MIRROR = 'https://' + 'anixart.site';
+    var ANIMEGO_MIRROR = 'https://' + 'animego.me';
 
     function ensureTemplates() {
         Lampa.Template.add('cdn_mod_item',
@@ -99,31 +101,10 @@
         return Lampa.Utils.hash(s);
     }
 
-    /** GET JSON: для cdnvideohub используем заголовки плеера на Android и прямой запрос + fallback на сервере */
+    /** GET JSON через Lampa.Reguest**/
     function getJson(url, call, error, customTimeout) {
         var net = new Lampa.Reguest();
-        net.timeout(customTimeout || 15000);
-
-        if (url.indexOf('cdnvideohub.com') !== -1) {
-            var playerOrigin = 'https://' + 'player.' + 'cdnvideohub.com';
-            var playerRef = playerOrigin + '/s2/v2.43.64/frame/';
-            var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-            var reqMethod = isAndroid ? 'native' : 'silent';
-
-            net[reqMethod](url, function (data) {
-                call(data);
-            }, function (a, c) {
-                if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
-            }, false, {
-                dataType: 'json',
-                headers: isAndroid ? {
-                    'Origin': playerOrigin,
-                    'Referer': playerRef
-                } : {}
-            });
-            return net;
-        }
-
+        net.timeout(customTimeout || 20000);
         net.silent(url, function (data) {
             call(data);
         }, function (a, c) {
@@ -234,14 +215,14 @@
      * call({url, idKey}) — готовый URL плейлиста и ключ для таймлайна.
      */
     function resolvePlaylist(card, sourceName, call, error, networks) {
-        var isAnix = sourceName === 'anixart';
-        var activePub = isAnix ? PUB_ANIXART : PUB_LORDFILM;
-        var activeMirror = isAnix ? ANIXART_MIRROR : MIRROR;
+        var isAnimeGo = sourceName === 'animego';
+        var activePub = isAnimeGo ? PUB_ANIMEGO : PUB_LORDFILM;
+        var activeMirror = isAnimeGo ? ANIMEGO_MIRROR : MIRROR;
 
         // Для LordFilm пробуем сначала прямой IMDB
-        if (!isAnix) {
+        if (!isAnimeGo) {
             var imdb = String(card.imdb_id || '').replace(/^tt0*/, '');
-            if (imdb) return call({ url: playlistUrlImdb(imdb, activePub), idKey: 'imdb:' + imdb, titleId: imdb, pub: activePub, aggr: 'imdb' });
+            if (imdb) return call({ url: playlistUrlImdb(imdb, activePub), idKey: 'imdb:' + imdb });
 
             if (card.source == 'tmdb' && card.id && Lampa.TMDB && Lampa.TMDB.external_imdb_id) {
                 try {
@@ -253,17 +234,17 @@
                         }
                     }, 3000);
 
-            Lampa.TMDB.external_imdb_id({
-                type: isSerialCard(card) ? 'tv' : 'movie',
-                id: card.id
-            }, function (id) {
-                if (tmdbDone) return;
-                tmdbDone = true;
-                clearTimeout(tmdbTimer);
-                id = String(id || '').replace(/^tt0*/, '');
-                if (id) return call({ url: playlistUrlImdb(id, activePub), idKey: 'imdb:' + id, titleId: id, pub: activePub, aggr: 'imdb' });
-                mirrorFallback();
-            });
+                    Lampa.TMDB.external_imdb_id({
+                        type: isSerialCard(card) ? 'tv' : 'movie',
+                        id: card.id
+                    }, function (id) {
+                        if (tmdbDone) return;
+                        tmdbDone = true;
+                        clearTimeout(tmdbTimer);
+                        id = String(id || '').replace(/^tt0*/, '');
+                        if (id) return call({ url: playlistUrlImdb(id, activePub), idKey: 'imdb:' + id });
+                        mirrorFallback();
+                    });
                     return;
                 } catch (e) { }
             }
@@ -333,18 +314,59 @@
 
             function tryQuery(i) {
                 if (i >= attempts.length) return error && error(Lampa.Lang.translate('online_mod_query_start') + ' (' + (attempts[0] || '') + ') ' + Lampa.Lang.translate('online_mod_query_end'));
+
+                if (isAnimeGo) {
+                    var agoSearchUrl = activeMirror + '/search/anime?q=' + encodeURIComponent(attempts[i]);
+                    var netAgo = getText(agoSearchUrl, function (html) {
+                        var agoIds = [];
+                        var reAgo = /href="\/anime\/[^"#?]+-(\d+)"/gi, mAgo;
+                        while ((mAgo = reAgo.exec(html)) && agoIds.length < 3) {
+                            if (agoIds.indexOf(mAgo[1]) === -1) agoIds.push(mAgo[1]);
+                        }
+                        if (!agoIds.length) return tryQuery(i + 1);
+
+                        (function tryAgoPlayer(pIdx) {
+                            if (pIdx >= agoIds.length) return tryQuery(i + 1);
+                            var playerAjaxUrl = activeMirror + '/player/' + agoIds[pIdx];
+                            var netPl = new Lampa.Reguest();
+                            netPl.timeout(4500);
+                            netPl.silent(playerAjaxUrl, function (pHtml) {
+                                var titleId = (/data-title-id="\s*(\d+)\s*"/.exec(pHtml) || [])[1];
+                                var pub = (/data-publisher-id="\s*(\d+)\s*"/.exec(pHtml) || [])[1];
+                                var aggr = (/data-aggregator="\s*([a-z0-9_-]+)\s*"/i.exec(pHtml) || [])[1];
+                                if (titleId) {
+                                    var finalAggr = aggr || 'mali';
+                                    var finalPub = pub || activePub;
+                                    return call({
+                                        url: playlistUrlAggr(titleId, finalAggr, finalPub),
+                                        idKey: finalAggr + ':' + titleId
+                                    });
+                                }
+                                tryAgoPlayer(pIdx + 1);
+                            }, function () {
+                                tryAgoPlayer(pIdx + 1);
+                            }, false, {
+                                dataType: 'text',
+                                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                            });
+                            if (networks) networks.push(netPl);
+                        })(0);
+                    }, function () {
+                        error && error('Источник ' + activeMirror + ' не отвечает.');
+                    }, false, 4500);
+                    if (networks) networks.push(netAgo);
+                    return;
+                }
+
                 var net = getText(activeMirror + '/index.php?do=search', function (html) {
                     var links = extractPageLinks(html);
                     if (!links.length) return tryQuery(i + 1);
                     tryPages(links, 0, function (titleId, pub, aggr) {
-                        var finalAggr = aggr || (isAnix ? 'mali' : 'kp');
+                        var finalAggr = aggr || 'kp';
                         var finalPub = pub || activePub;
                         call({
                             url: playlistUrlAggr(titleId, finalAggr, finalPub),
-                            idKey: finalAggr + ':' + titleId,
-                            titleId: titleId,
-                            pub: finalPub,
-                            aggr: finalAggr
+                            idKey: finalAggr + ':' + titleId
                         });
                     }, function () {
                         tryQuery(i + 1);
@@ -432,13 +454,14 @@
         var filter = new Lampa.Filter(object);
 
         var SOURCES = [
+            { name: 'kodik', title: 'Kodik' },
+            { name: 'anilibria', title: 'AniLibria' },
             { name: 'lordfilm', title: 'LordFilm' },
-            { name: 'anixart', title: 'Anixart' },
-            { name: 'anilibria', title: 'AniLibria' }
+            { name: 'animego', title: 'AnimeGO' }
         ];
 
-        var currentSource = Storage.get(KEY_SOURCE, 'lordfilm');
-        if (!SOURCES.some(function (s) { return s.name === currentSource; })) currentSource = 'lordfilm';
+        var currentSource = Storage.get(KEY_SOURCE, 'kodik');
+        if (!SOURCES.some(function (s) { return s.name === currentSource; })) currentSource = 'kodik';
 
         var last;
         var destroyed = false;
@@ -446,9 +469,6 @@
         var contextmenu_all = [];
         var forcedQuality = '';
         var idKey = '';
-        var videoToken = '';
-        var lastPlaylistUrl = '';
-        var lastMeta = { titleId: '', pub: '', aggr: '' };
 
         var choice = {
             season: 0,
@@ -684,84 +704,22 @@
         }
 
         function getStream(element, call, error) {
+            if (currentSource === 'kodik') return getKodikStream(element, call, error);
             if (element.stream) return call(element);
-            var vUrl = videoUrl(element.vkId) + (videoToken ? '?vt=' + encodeURIComponent(videoToken) : '');
 
-            var net = getJson(vUrl, function (data) {
+            var net = getJson(videoUrl(element.vkId), function (data) {
                 if (destroyed) return;
                 var qualities = sourcesToQuality(data && data.sources);
                 var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
                 var pick = pickQuality(qualities, pref);
-                if (!pick) return error('no sources in json');
+                if (!pick) return error();
                 element.stream = pick.url;
                 element.qualitys = qualities;
                 call(element);
-            }, function (errMsg) {
-                if (destroyed) return;
-                if (lastPlaylistUrl && !element._vtRefreshed) {
-                    element._vtRefreshed = true;
-                    var netVt = getJson(lastPlaylistUrl, function (plData) {
-                        if (destroyed) return;
-                        if (plData && plData.vt && plData.vt !== videoToken) {
-                            videoToken = plData.vt;
-                            return getStream(element, call, error);
-                        }
-                        error(errMsg || 'vt refresh failed');
-                    }, function (e2) { error(e2 || errMsg); });
-                    networks.push(netVt);
-                    return;
-                }
-                error(errMsg || 'request failed');
+            }, function () {
+                if (!destroyed) error();
             });
             networks.push(net);
-        }
-
-        function openCvhIframePlayer(element) {
-            var wrap = $(
-                '<div class="cvh-lampa-overlay" style="position:fixed;inset:0;z-index:99999;background:#000;">' +
-                '  <div class="cvh-lampa-close selector" style="position:absolute;top:1.2em;right:1.5em;z-index:100000;background:rgba(0,0,0,0.7);color:#fff;padding:0.5em 1em;border-radius:0.5em;cursor:pointer;">✕ Закрыть (Назад)</div>' +
-                '  <div class="cvh-lampa-mount" style="width:100%;height:100%;"></div>' +
-                '</div>'
-            );
-
-            function closePlayer() {
-                wrap.remove();
-                Lampa.Controller.toggle('content');
-            }
-
-            wrap.find('.cvh-lampa-close').on('click hover:enter', closePlayer);
-            $('body').append(wrap);
-
-            Lampa.Controller.add('cvh_player', {
-                toggle: function () { },
-                back: closePlayer
-            });
-            Lampa.Controller.toggle('cvh_player');
-
-            function mountTag() {
-                var vp = document.createElement('video-player');
-                if (lastMeta.titleId) vp.setAttribute('data-title-id', String(lastMeta.titleId));
-                if (lastMeta.pub) vp.setAttribute('data-publisher-id', String(lastMeta.pub));
-                if (lastMeta.aggr) vp.setAttribute('data-aggregator', String(lastMeta.aggr));
-                if (element.season) vp.setAttribute('season', String(element.season));
-                if (element.episode) vp.setAttribute('episode', String(element.episode));
-                if (element.voiceName) vp.setAttribute('priority-voice', String(element.voiceName));
-                vp.setAttribute('tv-mode', 'true');
-                wrap.find('.cvh-lampa-mount').empty().append(vp);
-            }
-
-            if (window.customElements && window.customElements.get('video-player')) {
-                mountTag();
-            } else {
-                var s = document.createElement('script');
-                s.src = 'https://' + 'player.' + 'cdnvideohub.com' + '/s2/stable/video-player.umd.js';
-                s.onload = mountTag;
-                s.onerror = function () {
-                    closePlayer();
-                    Noty.show('Не удалось загрузить плеер CDN VideoHub');
-                };
-                document.head.appendChild(s);
-            }
         }
 
 function append(items) {
@@ -833,7 +791,7 @@ Lampa.Storage.set('online_view', viewed);
 }, function () {
 element.loading = false;
 loading(false);
-openCvhIframePlayer(element);
+Noty.show(sourceTitle(currentSource) + ': не удалось получить поток', { time: 4000 });
 });
 
 }).on('hover:focus', function (e) {
@@ -858,8 +816,34 @@ function loadAnilibriaRelease(releaseId, fallbackTitle) {
         var isMovie = rel.type && rel.type.value === 'MOVIE' && rel.episodes.length === 1;
         var titleName = (rel.name && (rel.name.main || rel.name.english)) || fallbackTitle || '';
 
+        function buildAnilibriaMasterHls(ep) {
+            var lines = ['#EXTM3U', '#EXT-X-VERSION:3'];
+            if (ep.hls_1080) {
+                lines.push('#EXT-X-STREAM-INF:BANDWIDTH=4500000,RESOLUTION=1920x1080');
+                lines.push(ep.hls_1080);
+            }
+            if (ep.hls_720) {
+                lines.push('#EXT-X-STREAM-INF:BANDWIDTH=2200000,RESOLUTION=1280x720');
+                lines.push(ep.hls_720);
+            }
+            if (ep.hls_480) {
+                lines.push('#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480');
+                lines.push(ep.hls_480);
+            }
+            if (lines.length <= 2) return '';
+            var m3u8Text = lines.join('\n');
+            try {
+                if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
+                    return URL.createObjectURL(new Blob([m3u8Text], { type: 'application/vnd.apple.mpegurl' }));
+                }
+            } catch (e) { }
+            return 'data:application/vnd.apple.mpegurl;base64,' + btoa(unescape(encodeURIComponent(m3u8Text)));
+        }
+
         var mappedItems = rel.episodes.map(function (ep, idx) {
             var qMap = {};
+            var masterUrl = buildAnilibriaMasterHls(ep);
+            if (masterUrl) qMap['HLS'] = masterUrl;
             if (ep.hls_1080) qMap['1080p'] = ep.hls_1080;
             if (ep.hls_720) qMap['720p'] = ep.hls_720;
             if (ep.hls_480) qMap['480p'] = ep.hls_480;
@@ -1026,6 +1010,166 @@ function searchAnilibria(searchMovie) {
     networks.push(net);
 }
 
+function decodeKodikUrl(str) {
+    if (!str) return '';
+    if (str.indexOf('http') === 0) return str;
+    if (str.indexOf('//') === 0) return 'https:' + str;
+    var shifted = str.replace(/[a-zA-Z]/g, function (c) {
+        var code = c.charCodeAt(0);
+        var limit = c <= 'Z' ? 90 : 122;
+        code += 13;
+        if (code > limit) code -= 26;
+        return String.fromCharCode(code);
+    });
+    try {
+        var dec = atob(shifted);
+        return dec.indexOf('//') === 0 ? 'https:' + dec : dec;
+    } catch (e) {
+        return '';
+    }
+}
+
+function getKodikStream(element, call, error) {
+    if (element.stream) return call(element);
+    var link = element._kodikLink;
+    if (!link) return error('нет ссылки Kodik');
+    if (link.indexOf('//') === 0) link = 'https:' + link;
+
+    var net = getText(link, function (html) {
+        if (destroyed) return;
+        var idx = 1;
+        var urlParamsMatch = /var\s+urlParams\s*=\s*'([^']+)'/.exec(html);
+        var typeMatch = /videoInfo\.type\s*=\s*'([^']+)'/.exec(html);
+        var hashMatch = /videoInfo\.hash\s*=\s*'([^']+)'/.exec(html);
+        var idMatch = /videoInfo\.id\s*=\s*'([^']+)'/.exec(html);
+
+        if (!typeMatch || !hashMatch || !idMatch) return error('не найдены параметры плеера');
+
+        var domainMatch = link.match(/^https?:\/\/([^\/]+)/);
+        var domain = domainMatch ? domainMatch[idx] : 'kodik.info';
+        var apiPost = 'https://' + domain + '/ftor';
+        var postData = 'type=' + encodeURIComponent(typeMatch[idx]) +
+            '&hash=' + encodeURIComponent(hashMatch[idx]) +
+            '&id=' + encodeURIComponent(idMatch[idx]);
+
+        if (urlParamsMatch) {
+            try {
+                var up = JSON.parse(urlParamsMatch[idx]);
+                if (up.d) postData += '&d=' + encodeURIComponent(up.d);
+                if (up.d_sign) postData += '&d_sign=' + encodeURIComponent(up.d_sign);
+                if (up.pd) postData += '&pd=' + encodeURIComponent(up.pd);
+                if (up.pd_sign) postData += '&pd_sign=' + encodeURIComponent(up.pd_sign);
+                if (up.ref) postData += '&ref=' + encodeURIComponent(up.ref);
+                if (up.ref_sign) postData += '&ref_sign=' + encodeURIComponent(up.ref_sign);
+            } catch (e) { }
+        }
+
+        var netFtor = new Lampa.Reguest();
+        netFtor.timeout(10000);
+        netFtor.silent(apiPost, function (res) {
+            if (destroyed) return;
+            var links = res && res.links;
+            if (!links) return error('пустые ссылки Kodik');
+            var z = 0;
+            var qMap = {};
+            if (links['1080'] && links['1080'][z]) qMap['1080p'] = decodeKodikUrl(links['1080'][z].src);
+            if (links['720'] && links['720'][z]) qMap['720p'] = decodeKodikUrl(links['720'][z].src);
+            if (links['480'] && links['480'][z]) qMap['480p'] = decodeKodikUrl(links['480'][z].src);
+            if (links['360'] && links['360'][z]) qMap['360p'] = decodeKodikUrl(links['360'][z].src);
+
+            var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+            var pick = pickQuality(qMap, pref);
+            if (!pick) return error('нет доступного качества');
+            element.stream = pick.url;
+            element.qualitys = qMap;
+            call(element);
+        }, function () {
+            if (!destroyed) error('ошибка /ftor Kodik');
+        }, postData, { dataType: 'json' });
+        networks.push(netFtor);
+    }, function () {
+        if (!destroyed) error('страница Kodik не ответила');
+    });
+    networks.push(net);
+}
+
+function searchKodik(searchMovie) {
+    var title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
+    title = title.replace(/\s+\d{4}$/, '').trim();
+    var imdb = String(searchMovie.imdb_id || '').trim();
+
+    function runSearch(url, fallbackToTitle) {
+        var net = getJson(url, function (data) {
+            if (destroyed) return;
+            var results = (data && data.results) || [];
+            if (!results.length && fallbackToTitle && title) {
+                return runSearch(KODIK_API + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
+            }
+            if (!results.length) {
+                loading(false);
+                return empty('По запросу (' + title + ') в Kodik нет результатов.');
+            }
+
+            loading(false);
+            var z = 0;
+            var firstRes = results[z];
+            idKey = 'kodik:' + (firstRes.id || title);
+            var isSerial = Boolean(firstRes.seasons);
+            var mappedItems = [];
+
+            results.forEach(function (res) {
+                var studio = (res.translation && res.translation.title) || 'Озвучка';
+                if (res.seasons) {
+                    for (var sNum in res.seasons) {
+                        var eps = res.seasons[sNum].episodes || {};
+                        for (var eNum in eps) {
+                            mappedItems.push({
+                                vkId: 'kd_' + res.id + '_s' + sNum + '_e' + eNum,
+                                season: parseInt(sNum, 10),
+                                episode: parseInt(eNum, 10),
+                                voiceStudio: studio,
+                                voiceType: '',
+                                _kodikLink: eps[eNum]
+                            });
+                        }
+                    }
+                } else if (res.link) {
+                    mappedItems.push({
+                        vkId: 'kd_' + res.id,
+                        season: 1,
+                        episode: 1,
+                        voiceStudio: studio,
+                        voiceType: '',
+                        _kodikLink: res.link
+                    });
+                }
+            });
+
+            if (!mappedItems.length) {
+                return empty('В Kodik нет доступных серий.');
+            }
+
+            buildExtract({
+                isSerial: isSerial,
+                titleName: firstRes.title || title,
+                items: mappedItems
+            });
+            append(filtred());
+        }, function () {
+            if (!destroyed) empty('API Kodik не ответил.');
+        });
+        networks.push(net);
+    }
+
+    if (imdb && !object.clarification) {
+        runSearch(KODIK_API + '/search?token=' + KODIK_TOKEN + '&imdb_id=' + encodeURIComponent(imdb) + '&with_episodes=true&with_material_data=true', true);
+    } else if (title) {
+        runSearch(KODIK_API + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
+    } else {
+        empty('Нет названия для поиска в Kodik.');
+    }
+}
+
 function changeSource(newSource) {
     currentSource = newSource;
     Storage.set(KEY_SOURCE, currentSource);
@@ -1073,26 +1217,22 @@ this.search = function () {
         }
     }
 
+    if (currentSource === 'kodik') {
+        return searchKodik(searchMovie);
+    }
+
     if (currentSource === 'anilibria') {
         return searchAnilibria(searchMovie);
     }
 
     resolvePlaylist(searchMovie, currentSource, function (target) {
         idKey = target.idKey;
-        lastPlaylistUrl = target.url;
-        lastMeta = {
-            titleId: target.titleId || '',
-            pub: target.pub || '',
-            aggr: target.aggr || ''
-        };
-        videoToken = '';
         var net = getJson(target.url, function (data) {
             if (destroyed) return;
             loading(false);
             if (!data || !(data.items instanceof Array) || !data.items.length) {
                 return empty('По запросу (' + (object.search || (object.movie && object.movie.title) || '') + ') в ' + sourceTitle(currentSource) + ' нет результатов.');
             }
-            videoToken = data.vt || '';
             buildExtract(data);
             append(filtred());
         }, function () {
