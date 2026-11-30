@@ -39,6 +39,21 @@
             '  </div>' +
             '</div>'
         );
+        Lampa.Template.add('cdn_mod_folder',
+            '<div class="online selector">' +
+            '  <div class="online__body">' +
+            '    <div style="position: absolute;left: 0;top: -0.3em;width: 2.4em;height: 2.4em">' +
+            '      <svg style="height: 2.4em; width: 2.4em;" viewBox="0 0 128 112" fill="none" xmlns="http://' + 'www.w3.org' + '/2000/svg">' +
+            '        <rect y="20" width="128" height="92" rx="13" fill="white"/>' +
+            '        <path d="M29.9963 8H98.0037C96.0446 3.3021 91.4079 0 86 0H42C36.5921 0 31.9555 3.3021 29.9963 8Z" fill="white" fill-opacity="0.23"/>' +
+            '        <rect x="11" y="8" width="106" height="76" rx="13" fill="white" fill-opacity="0.51"/>' +
+            '      </svg>' +
+            '    </div>' +
+            '    <div class="online__title" style="padding-left: 2.1em;">{title}</div>' +
+            '    <div class="online__quality" style="padding-left: 3.4em;">{quality}{info}</div>' +
+            '  </div>' +
+            '</div>'
+        );
     }
 
     // ------------------------------------------------------------------
@@ -305,8 +320,9 @@
 
             function cleanPageHeading(raw) {
                 return String(raw || '')
+                    .replace(/^(?:смотреть\s+онлайн|смотреть|аниме|сериал|фильм|мультфильм|дорама)\s+/i, '')
                     .replace(/\s*\(\d{4}[^)]*\).*$/i, '')
-                    .replace(/\s*(?:смотреть онлайн|все серии|бесплатно|в хорошем качестве).*$/i, '')
+                    .replace(/\s*(?:смотреть\s+онлайн|все\s+серии|бесплатно|в\s+хорошем\s+качестве|онлайн|сезон\s+\d+).*$/i, '')
                     .trim();
             }
 
@@ -323,7 +339,7 @@
                     var titleCandidates = [];
                     rawCandidates.forEach(function (raw) {
                         var dec = decodeEntities(raw);
-                        dec.split(/\s*\/\s*/).forEach(function (part) {
+                        dec.split(/\s*[\/|]\s*/).forEach(function (part) {
                             var n = norm(cleanPageHeading(part));
                             if (n && titleCandidates.indexOf(n) === -1) titleCandidates.push(n);
                         });
@@ -736,6 +752,95 @@ scroll.append(item);
 _this.start(true);
 }
 
+function loadAnilibriaRelease(releaseId, fallbackTitle) {
+    var relUrl = ANILIBRIA_API + '/anime/releases/' + encodeURIComponent(releaseId);
+    var netRel = getJson(relUrl, function (rel) {
+        if (destroyed) return;
+        loading(false);
+        if (!rel || !rel.episodes || !rel.episodes.length) {
+            return empty('В релизе AniLibria нет доступных серий.');
+        }
+
+        idKey = 'anilibria:' + rel.id;
+        var isMovie = rel.type && rel.type.value === 'MOVIE' && rel.episodes.length === 1;
+        var titleName = (rel.name && (rel.name.main || rel.name.english)) || fallbackTitle || '';
+
+        var mappedItems = rel.episodes.map(function (ep, idx) {
+            var qMap = {};
+            if (ep.hls_1080) qMap['1080p'] = ep.hls_1080;
+            if (ep.hls_720) qMap['720p'] = ep.hls_720;
+            if (ep.hls_480) qMap['480p'] = ep.hls_480;
+            var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+            var pick = pickQuality(qMap, pref);
+
+            return {
+                vkId: 'al_' + rel.id + '_' + (ep.ordinal || idx + 1),
+                season: 1,
+                episode: ep.ordinal || (idx + 1),
+                voiceStudio: 'AniLibria',
+                voiceType: ep.name || 'Озвучка',
+                _directStream: pick ? pick.url : '',
+                _directQualities: qMap
+            };
+        }).filter(function (it) { return Boolean(it._directStream); });
+
+        if (!mappedItems.length) {
+            return empty('Потоки AniLibria недоступны.');
+        }
+
+        buildExtract({
+            isSerial: !isMovie,
+            titleName: titleName,
+            items: mappedItems
+        });
+
+        var entries = filtred();
+        entries.forEach(function (entry) {
+            var found = mappedItems.filter(function (m) { return m.vkId === entry.vkId; })[0];
+            if (found) {
+                entry.stream = found._directStream;
+                entry.qualitys = found._directQualities;
+            }
+        });
+
+        append(entries);
+    }, function () {
+        if (!destroyed) empty('Не удалось загрузить релиз AniLibria.');
+    });
+    networks.push(netRel);
+}
+
+function showAnilibriaSimilars(items, fallbackTitle) {
+    reset();
+    buildFilter();
+    items.forEach(function (c) {
+        var mainTitle = (c.name && (c.name.main || c.name.english)) || fallbackTitle;
+        var altTitle = (c.name && c.name.english && c.name.english !== mainTitle) ? c.name.english : '';
+        var info = [];
+        if (altTitle) info.push(altTitle);
+        if (c.episodes_total) info.push((Lampa.Lang.translate('online_mod_episodes_count') || 'Эпизодов') + ': ' + c.episodes_total);
+
+        var folder = Lampa.Template.get('cdn_mod_folder', {
+            title: mainTitle,
+            quality: c.year ? String(c.year).slice(0, 4) : '----',
+            info: info.length ? ' / ' + info.join(' / ') : ''
+        });
+
+        folder.on('hover:enter', function () {
+            _this.activity.loader(true);
+            reset();
+            loadAnilibriaRelease(c.id, mainTitle);
+        }).on('hover:focus', function (e) {
+            last = e.target;
+            scroll.update($(e.target), true);
+        });
+
+        scroll.append(folder);
+    });
+    loading(false);
+    _this.start(true);
+}
+
 function searchAnilibria(searchMovie) {
     var queries = [];
     if (searchMovie.title) queries.push(searchMovie.title);
@@ -750,7 +855,7 @@ function searchAnilibria(searchMovie) {
 
     (function tryLibriaQuery(qIdx) {
         if (qIdx >= queries.length) {
-            return empty(Lampa.Lang.translate('online_mod_query_start') + ' (' + queries + ') ' + Lampa.Lang.translate('online_mod_query_end'));
+            return empty(Lampa.Lang.translate('online_mod_query_start') + ' (' + (queries[0] || '') + ') ' + Lampa.Lang.translate('online_mod_query_end'));
         }
 
         var searchUrl = ANILIBRIA_API + '/app/search/releases?query=' + encodeURIComponent(queries[qIdx]);
@@ -760,6 +865,7 @@ function searchAnilibria(searchMovie) {
                 return tryLibriaQuery(qIdx + 1);
             }
 
+            // 1. Ищем точное совпадение (как equalAnyTitle в online_mod)
             var exact = list.filter(function (c) {
                 var r = norm(c.name && c.name.main);
                 var e = norm(c.name && c.name.english);
@@ -776,67 +882,25 @@ function searchAnilibria(searchMovie) {
                 if (byYear.length) exact = byYear;
             }
 
-            if (!exact.length) {
-                return tryLibriaQuery(qIdx + 1);
+            if (exact.length === 1) {
+                return loadAnilibriaRelease(exact[0].id, queries[qIdx]);
             }
 
-            var matched = exact;
-            var relUrl = ANILIBRIA_API + '/anime/releases/' + encodeURIComponent(matched.id);
-        var netRel = getJson(relUrl, function (rel) {
-            if (destroyed) return;
-            loading(false);
-            if (!rel || !rel.episodes || !rel.episodes.length) {
-                return empty('В релизе AniLibria нет доступных серий.');
-            }
-
-            idKey = 'anilibria:' + rel.id;
-            var isMovie = rel.type && rel.type.value === 'MOVIE' && rel.episodes.length === 1;
-            var titleName = (rel.name && (rel.name.main || rel.name.english)) || queries[0];
-
-            var mappedItems = rel.episodes.map(function (ep, idx) {
-                var qMap = {};
-                if (ep.hls_1080) qMap['1080p'] = ep.hls_1080;
-                if (ep.hls_720) qMap['720p'] = ep.hls_720;
-                if (ep.hls_480) qMap['480p'] = ep.hls_480;
-                var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
-                var pick = pickQuality(qMap, pref);
-
-                return {
-                    vkId: 'al_' + rel.id + '_' + (ep.ordinal || idx + 1),
-                    season: 1,
-                    episode: ep.ordinal || (idx + 1),
-                    voiceStudio: 'AniLibria',
-                    voiceType: ep.name || 'Озвучка',
-                    _directStream: pick ? pick.url : '',
-                    _directQualities: qMap
-                };
-            }).filter(function (it) { return Boolean(it._directStream); });
-
-            if (!mappedItems.length) {
-                return empty('Потоки AniLibria недоступны.');
-            }
-
-            buildExtract({
-                isSerial: !isMovie,
-                titleName: titleName,
-                items: mappedItems
+            // 2. Если точного одиночного совпадения нет — проверяем включение всего искомого названия целиком (для многосезонных аниме вроде "ДжоДжо")
+            var relevant = exact.length > 1 ? exact : list.filter(function (c) {
+                var r = norm(c.name && c.name.main);
+                var e = norm(c.name && c.name.english);
+                var a = norm(c.name && c.name.alternative);
+                return want.some(function (w) {
+                    return w.length >= 5 && ((r && r.indexOf(w) !== -1) || (e && e.indexOf(w) !== -1) || (a && a.indexOf(w) !== -1));
+                });
             });
 
-            var entries = filtred();
-            // Привязываем готовые прямые потоки AniLibria к карточкам
-            entries.forEach(function (entry) {
-                var found = mappedItems.filter(function (m) { return m.vkId === entry.vkId; })[0];
-                if (found) {
-                    entry.stream = found._directStream;
-                    entry.qualitys = found._directQualities;
-                }
-            });
+            if (relevant.length) {
+                return showAnilibriaSimilars(relevant, queries[qIdx]);
+            }
 
-            append(entries);
-        }, function () {
-            if (!destroyed) empty('Не удалось загрузить релиз AniLibria.');
-        });
-        networks.push(netRel);
+            tryLibriaQuery(qIdx + 1);
         }, function () {
             if (!destroyed) empty('AniLibria не нашел релиз или API не отвечает.');
         });
