@@ -684,13 +684,12 @@
                 var qualities = sourcesToQuality(data && data.sources);
                 var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
                 var pick = pickQuality(qualities, pref);
-                if (!pick) return error();
+                if (!pick) return error('no sources in json');
                 element.stream = pick.url;
                 element.qualitys = qualities;
                 call(element);
-            }, function () {
+            }, function (errMsg) {
                 if (destroyed) return;
-                // Если токен vt протух или вернул 403 — перезапрашиваем плейлист за свежим data.vt (как Da в video-player.umd.js)
                 if (lastPlaylistUrl && !element._vtRefreshed) {
                     element._vtRefreshed = true;
                     var netVt = getJson(lastPlaylistUrl, function (plData) {
@@ -699,12 +698,12 @@
                             videoToken = plData.vt;
                             return getStream(element, call, error);
                         }
-                        error();
-                    }, function () { error(); });
+                        error(errMsg || 'vt refresh failed');
+                    }, function (e2) { error(e2 || errMsg); });
                     networks.push(netVt);
                     return;
                 }
-                error();
+                error(errMsg || 'request failed');
             });
             networks.push(net);
         }
