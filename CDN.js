@@ -99,44 +99,45 @@
         return Lampa.Utils.hash(s);
     }
 
-    /** GET JSON: для cdnvideohub сбрасываем Referer, чтобы токен vt не отклонялся с 403 */
+    /** GET JSON: для cdnvideohub/video передаем Origin/Referer через прокси или Android headers */
     function getJson(url, call, error, customTimeout) {
-        if (typeof fetch !== 'undefined' && url.indexOf('cdnvideohub.com') !== -1) {
-            var aborted = false;
-            var timer = setTimeout(function () {
-                if (!aborted) {
-                    aborted = true;
-                    if (error) error('timeout');
-                }
-            }, customTimeout || 15000);
+        var net = new Lampa.Reguest();
+        net.timeout(customTimeout || 15000);
 
-            fetch(url, {
-                method: 'GET',
-                mode: 'cors',
-                credentials: 'omit',
-                referrerPolicy: 'no-referrer'
-            }).then(function (res) {
-                if (aborted) return null;
-                clearTimeout(timer);
-                if (!res.ok) {
-                    if (error) error(res.status + ' ' + res.statusText);
-                    return null;
-                }
-                return res.json();
-            }).then(function (data) {
-                if (!aborted && data) call(data);
-            }).catch(function (err) {
-                if (!aborted) {
-                    clearTimeout(timer);
-                    if (error) error(err && err.message ? err.message : 'fetch error');
-                }
-            });
+        if (url.indexOf('cdnvideohub.com') !== -1) {
+            var refHost = 'https://' + 'animego.me';
+            var headers = (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')) ? {
+                'Origin': refHost,
+                'Referer': refHost + '/'
+            } : {};
 
-            return { clear: function () { aborted = true; clearTimeout(timer); } };
+            net["native"](url, function (data) {
+                call(data);
+            }, function (a, c) {
+                // Если прямой запрос с браузера получил 403 на /video/ — проксируем с Origin/Referer animego.me
+                if (url.indexOf('/sv/video/') !== -1) {
+                    var prox = new Date().getHours() % 2 ? 'https://' + 'cors.nb557.' + 'workers.dev/' : 'https://' + 'cors.fx666.' + 'workers.dev/';
+                    var proxEnc = 'param/Origin=' + encodeURIComponent(refHost) + '/param/Referer=' + encodeURIComponent(refHost + '/') + '/';
+                    var pos = url.indexOf('/');
+                    if (pos !== -1 && url.charAt(pos + 1) === '/') pos++;
+                    var part1 = pos !== -1 ? url.substring(0, pos + 1) : '';
+                    var part2 = pos !== -1 ? url.substring(pos + 1) : url;
+                    var proxUrl = prox + 'enc/' + encodeURIComponent(btoa(proxEnc + part1)) + '/' + part2;
+
+                    var net2 = new Lampa.Reguest();
+                    net2.timeout(customTimeout || 12000);
+                    net2["native"](proxUrl, function (data2) {
+                        call(data2);
+                    }, function (a2, c2) {
+                        if (error) error((a2 && a2.status ? a2.status : '') + ' ' + (c2 || ''));
+                    }, false, { dataType: 'json' });
+                    return;
+                }
+                if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
+            }, false, { dataType: 'json', headers: headers });
+            return net;
         }
 
-        var net = new Lampa.Reguest();
-        net.timeout(customTimeout || 20000);
         net.silent(url, function (data) {
             call(data);
         }, function (a, c) {
@@ -891,12 +892,35 @@ function showAnilibriaSimilars(items, fallbackTitle) {
     _this.start(true);
 }
 
+function modCleanTitle(str) {
+    return String(str || '').replace(/[\s.,:;’'`!?]+/g, ' ').trim();
+}
+function modNormalizeTitle(str) {
+    return modCleanTitle(String(str || '').toLowerCase().replace(/[\-\u2010-\u2015\u2E3A\u2E3B\uFE58\uFE63\uFF0D]+/g, '-').replace(/ё/g, 'е'));
+}
+function modEqualTitle(t1, t2) {
+    return typeof t1 === 'string' && typeof t2 === 'string' && modNormalizeTitle(t1) === modNormalizeTitle(t2);
+}
+function modContainsTitle(str, title) {
+    return typeof str === 'string' && typeof title === 'string' && modNormalizeTitle(str).indexOf(modNormalizeTitle(title)) !== -1;
+}
+function modEqualAnyTitle(strings, titles) {
+    return titles.some(function (title) {
+        return title && strings.some(function (str) { return str && modEqualTitle(str, title); });
+    });
+}
+function modContainsAnyTitle(strings, titles) {
+    return titles.some(function (title) {
+        return title && strings.some(function (str) { return str && modContainsTitle(str, title); });
+    });
+}
+
 function searchAnilibria(searchMovie) {
-    var select_title = searchMovie._priorityQuery || searchMovie.title || searchMovie.name || '';
+    var select_title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
     select_title = select_title.replace(/\s+\d{4}$/, '').trim();
     if (!select_title) return empty('Нет названия для поиска в AniLibria.');
 
-    var search_date = (!object.clarification && (searchMovie.release_date || searchMovie.first_air_date || searchMovie.last_air_date)) || '0000';
+    var search_date = object.search_date || (!object.clarification && (searchMovie.release_date || searchMovie.first_air_date || searchMovie.last_air_date)) || '0000';
     var search_year = parseInt((search_date + '').slice(0, 4), 10) || 0;
 
     var orig_titles = [];
@@ -921,9 +945,7 @@ function searchAnilibria(searchMovie) {
             if (cards.length) {
                 if (orig_titles.length) {
                     var tmp = cards.filter(function (c) {
-                        var wantOrig = orig_titles.map(norm).filter(Boolean);
-                        var cTitles = [c.en_title, c.ru_title, c.alt_title].map(norm).filter(Boolean);
-                        return wantOrig.some(function (w) { return cTitles.some(function (ct) { return ct.indexOf(w) !== -1; }); });
+                        return modContainsAnyTitle([c.en_title, c.ru_title, c.alt_title], orig_titles);
                     });
                     if (tmp.length) {
                         cards = tmp;
@@ -932,10 +954,8 @@ function searchAnilibria(searchMovie) {
                 }
 
                 if (select_title) {
-                    var wSel = norm(select_title);
                     var tmp2 = cards.filter(function (c) {
-                        var cTitles = [c.ru_title, c.en_title, c.alt_title].map(norm).filter(Boolean);
-                        return cTitles.some(function (ct) { return ct.indexOf(wSel) !== -1; });
+                        return modContainsAnyTitle([c.ru_title, c.en_title, c.alt_title], [select_title]);
                     });
                     if (tmp2.length) {
                         cards = tmp2;
@@ -951,18 +971,22 @@ function searchAnilibria(searchMovie) {
             }
 
             if (cards.length == 1 && is_sure) {
-                if (search_year && cards[0].year) {
-                    is_sure = cards[0].year > search_year - 2 && cards[0].year < search_year + 2;
+                if (search_year && cards.year) {
+                    is_sure = cards.year > search_year - 2 && cards.year < search_year + 2;
                 }
                 if (is_sure) {
-                    var c0 = [cards[0].ru_title, cards[0].en_title, cards[0].alt_title].map(norm).filter(Boolean);
-                    var allWant = orig_titles.concat([select_title]).map(norm).filter(Boolean);
-                    is_sure = allWant.some(function (w) { return c0.indexOf(w) !== -1; });
+                    is_sure = false;
+                    if (orig_titles.length) {
+                        is_sure |= modEqualAnyTitle([cards.en_title, cards.ru_title, cards.alt_title], orig_titles);
+                    }
+                    if (select_title) {
+                        is_sure |= modEqualAnyTitle([cards.ru_title, cards.en_title, cards.alt_title], [select_title]);
+                    }
                 }
             }
 
             if (cards.length == 1 && is_sure) {
-                loadAnilibriaRelease(cards[0].id, select_title);
+                loadAnilibriaRelease(cards.id, select_title);
             } else {
                 showAnilibriaSimilars(items, select_title);
             }
@@ -1020,10 +1044,6 @@ this.search = function () {
                 alternative_titles: null
             });
         }
-    }
-
-    if ((currentSource === 'anilibria' || currentSource === 'anixart') && !object.clarification && !isAnimeCard(searchMovie)) {
-        return empty('Источник ' + sourceTitle(currentSource) + ' предназначен только для аниме.');
     }
 
     if (currentSource === 'anilibria') {
