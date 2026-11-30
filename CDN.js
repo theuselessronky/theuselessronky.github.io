@@ -62,19 +62,36 @@
         return Lampa.Utils.hash(s);
     }
 
-    /** GET JSON через Lampa.Reguest**/
+    /** GET JSON через Lampa.Reguest (как в lordfilmBASE + авто-обход 403) */
     function getJson(url, call, error, customTimeout) {
         var net = new Lampa.Reguest();
-        net.timeout(customTimeout || 5000);
+        net.timeout(customTimeout || 20000);
         net.silent(url, function (data) {
             call(data);
         }, function (a, c) {
+            if (a && a.status == 403 && url.indexOf('cdnvideohub.com') !== -1) {
+                var prox = new Date().getHours() % 2 ? 'https://workers.dev' : 'https://workers.dev';
+                var pos = url.indexOf('/');
+                if (pos !== -1 && url.charAt(pos + 1) === '/') pos++;
+                var part1 = pos !== -1 ? url.substring(0, pos + 1) : '';
+                var part2 = pos !== -1 ? url.substring(pos + 1) : url;
+                var proxUrl = prox + 'enc/' + encodeURIComponent(btoa('param/Origin=/param/Referer=/' + part1)) + '/' + part2;
+
+                var netProx = new Lampa.Reguest();
+                netProx.timeout(customTimeout || 10000);
+                netProx["native"](proxUrl, function (data) {
+                    call(data);
+                }, function (a2, c2) {
+                    if (error) error((a2 && a2.status ? a2.status : '') + ' ' + (c2 || ''));
+                }, false, { dataType: 'json' });
+                return;
+            }
             if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
         }, false, { dataType: 'json' });
         return net;
     }
 
-    /** GET текст (HTML) через Lampa.Reguest**/
+    /** GET текст (HTML) через Lampa.Reguest */
     function getText(url, call, error, post_data, customTimeout) {
         var net = new Lampa.Reguest();
         net.timeout(customTimeout || 4500);
@@ -86,6 +103,23 @@
         return net;
     }
 
+    function eachLimit(arr, limit, worker, done) {
+        var i = 0, active = 0, finished = 0;
+        function next() {
+            if (finished >= arr.length) return done && done();
+            while (active < limit && i < arr.length) {
+                (function (item) {
+                    active++;
+                    worker(item, function () {
+                        active--; finished++;
+                        setTimeout(next, 0);
+                    });
+                })(arr[i++]);
+            }
+        }
+        if (!arr.length) return done && done();
+        next();
+    }
 
     // ------------------------------------------------------------------
     // API LordFilm/cdnvideohub
@@ -669,8 +703,20 @@ scroll.update($(e.target), true);
 });
 scroll.append(item);
 });
+
+// Предзагружаем ссылки для текущей выбранной озвучки и сезона (как в lordfilmBASE)
+eachLimit(items, 5, function (elem, done) {
+    if (destroyed || elem.stream) return done();
+    getStream(elem, function () {
+        done();
+    }, function () {
+        done();
+    });
+});
+
 _this.start(true);
 }
+
 function changeSource(newSource) {
 currentSource = newSource;
 Storage.set(KEY_SOURCE, currentSource);
