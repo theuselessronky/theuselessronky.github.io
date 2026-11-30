@@ -1622,7 +1622,9 @@ function getRezkaHeaders() {
 }
 
 function rezkaReqUrl(rawUrl) {
-    var host = getRezkaMirror();
+    var mOrigin = String(rawUrl || '').match(/^(https?:\/\/[^\/]+)/i);
+    var one = 1;
+    var host = mOrigin ? mOrigin[one] : getRezkaMirror();
     var cookie = String(Storage.get(KEY_REZKA_COOKIE, '') || '').trim();
     if (cookie.indexOf('PHPSESSID=') === -1) cookie = 'PHPSESSID=' + randomId(26) + (cookie ? '; ' + cookie : '');
     var enc = 'param/Origin=' + encodeURIComponent(host) + '/' +
