@@ -17,6 +17,7 @@
     var KEY_SOURCE = 'lordfilm_source';     // выбранный источник (lordfilm / anixart)
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
+    var ANILIBRIA_API = 'https://' + 'api.anilibria.app' + '/api/v1';
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
     var PUB_ANIXART = 1103;                 // publisher id Anixart
     var PUB = PUB_LORDFILM;
@@ -348,7 +349,8 @@
 
         var SOURCES = [
             { name: 'lordfilm', title: 'LordFilm' },
-            { name: 'anixart', title: 'Anixart' }
+            { name: 'anixart', title: 'Anixart' },
+            { name: 'anilibria', title: 'AniLibria' }
         ];
 
         var currentSource = Storage.get(KEY_SOURCE, 'lordfilm');
@@ -713,46 +715,144 @@ scroll.append(item);
 _this.start(true);
 }
 
+function searchAnilibria(searchMovie) {
+    var queries = [];
+    if (searchMovie.title) queries.push(searchMovie.title);
+    if (searchMovie.name && queries.indexOf(searchMovie.name) === -1) queries.push(searchMovie.name);
+    if (searchMovie.original_title && queries.indexOf(searchMovie.original_title) === -1) queries.push(searchMovie.original_title);
+    if (searchMovie.original_name && queries.indexOf(searchMovie.original_name) === -1) queries.push(searchMovie.original_name);
+
+    if (!queries.length) return empty('Нет названия для поиска в AniLibria.');
+
+    var want = queries.map(function (q) { return norm(q); }).filter(Boolean);
+    var searchUrl = ANILIBRIA_API + '/app/search/releases?query=' + encodeURIComponent(queries[0]);
+
+    var net = getJson(searchUrl, function (list) {
+        if (destroyed) return;
+        if (!list || !(list instanceof Array) || !list.length) {
+            return empty('По запросу (' + queries[0] + ') в AniLibria нет результатов.');
+        }
+
+        var matched = list.filter(function (c) {
+            var r = norm(c.name && c.name.main);
+            var e = norm(c.name && c.name.english);
+            var a = norm(c.name && c.name.alternative);
+            return want.some(function (w) {
+                return (r && (r.indexOf(w) !== -1 || w.indexOf(r) !== -1)) ||
+                       (e && (e.indexOf(w) !== -1 || w.indexOf(e) !== -1)) ||
+                       (a && (a.indexOf(w) !== -1 || w.indexOf(a) !== -1));
+            });
+        })[0] || list[0];
+
+        var relUrl = ANILIBRIA_API + '/anime/releases/' + encodeURIComponent(matched.id);
+        var netRel = getJson(relUrl, function (rel) {
+            if (destroyed) return;
+            loading(false);
+            if (!rel || !rel.episodes || !rel.episodes.length) {
+                return empty('В релизе AniLibria нет доступных серий.');
+            }
+
+            idKey = 'anilibria:' + rel.id;
+            var isMovie = rel.type && rel.type.value === 'MOVIE' && rel.episodes.length === 1;
+            var titleName = (rel.name && (rel.name.main || rel.name.english)) || queries[0];
+
+            var mappedItems = rel.episodes.map(function (ep, idx) {
+                var qMap = {};
+                if (ep.hls_1080) qMap['1080p'] = ep.hls_1080;
+                if (ep.hls_720) qMap['720p'] = ep.hls_720;
+                if (ep.hls_480) qMap['480p'] = ep.hls_480;
+                var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+                var pick = pickQuality(qMap, pref);
+
+                return {
+                    vkId: 'al_' + rel.id + '_' + (ep.ordinal || idx + 1),
+                    season: 1,
+                    episode: ep.ordinal || (idx + 1),
+                    voiceStudio: 'AniLibria',
+                    voiceType: ep.name || 'Озвучка',
+                    _directStream: pick ? pick.url : '',
+                    _directQualities: qMap
+                };
+            }).filter(function (it) { return Boolean(it._directStream); });
+
+            if (!mappedItems.length) {
+                return empty('Потоки AniLibria недоступны.');
+            }
+
+            buildExtract({
+                isSerial: !isMovie,
+                titleName: titleName,
+                items: mappedItems
+            });
+
+            var entries = filtred();
+            // Привязываем готовые прямые потоки AniLibria к карточкам
+            entries.forEach(function (entry) {
+                var found = mappedItems.filter(function (m) { return m.vkId === entry.vkId; })[0];
+                if (found) {
+                    entry.stream = found._directStream;
+                    entry.qualitys = found._directQualities;
+                }
+            });
+
+            append(entries);
+        }, function () {
+            if (!destroyed) empty('Не удалось загрузить релиз AniLibria.');
+        });
+        networks.push(netRel);
+    }, function () {
+        if (!destroyed) empty('API AniLibria не ответил.');
+    });
+    networks.push(net);
+}
+
 function changeSource(newSource) {
-currentSource = newSource;
-Storage.set(KEY_SOURCE, currentSource);
-choice = { season: 0, voice: 0, voice_name: '' };
-closeFilter();
-_this.search();
+    currentSource = newSource;
+    Storage.set(KEY_SOURCE, currentSource);
+    choice = { season: 0, voice: 0, voice_name: '' };
+    closeFilter();
+    _this.search();
 }
+
 this.search = function () {
-this.activity.loader(true);
-reset();
-extract = { isSerial: false, titleName: '', items: [], seasons: [], voices: [] };
-buildFilter();
-var searchMovie = object.clarification
-? Object.assign({}, object.movie, {
-title: object.search,
-name: object.search,
-original_title: '',
-original_name: '',
-imdb_id: '',
-alternative_titles: null
-})
-: object.movie;
-resolvePlaylist(searchMovie, currentSource, function (target) {
-idKey = target.idKey;
-var net = getJson(target.url, function (data) {
-if (destroyed) return;
-loading(false);
-if (!data || !(data.items instanceof Array) || !data.items.length) {
-return empty('По запросу (' + (object.search || (object.movie && object.movie.title) || '') + ') в ' + sourceTitle(currentSource) + ' нет результатов.');
-}
-buildExtract(data);
-append(filtred());
-}, function () {
-if (!destroyed) empty('API ' + sourceTitle(currentSource) + ' не ответил.');
-});
-networks.push(net);
-}, function (err) {
-if (!destroyed) empty(sourceTitle(currentSource) + ': ' + (err || 'не найдено'));
-}, networks);
+    this.activity.loader(true);
+    reset();
+    extract = { isSerial: false, titleName: '', items: [], seasons: [], voices: [] };
+    buildFilter();
+    var searchMovie = object.clarification
+        ? Object.assign({}, object.movie, {
+            title: object.search,
+            name: object.search,
+            original_title: '',
+            original_name: '',
+            imdb_id: '',
+            alternative_titles: null
+        })
+        : object.movie;
+
+    if (currentSource === 'anilibria') {
+        return searchAnilibria(searchMovie);
+    }
+
+    resolvePlaylist(searchMovie, currentSource, function (target) {
+        idKey = target.idKey;
+        var net = getJson(target.url, function (data) {
+            if (destroyed) return;
+            loading(false);
+            if (!data || !(data.items instanceof Array) || !data.items.length) {
+                return empty('По запросу (' + (object.search || (object.movie && object.movie.title) || '') + ') в ' + sourceTitle(currentSource) + ' нет результатов.');
+            }
+            buildExtract(data);
+            append(filtred());
+        }, function () {
+            if (!destroyed) empty('API ' + sourceTitle(currentSource) + ' не ответил.');
+        });
+        networks.push(net);
+    }, function (err) {
+        if (!destroyed) empty(sourceTitle(currentSource) + ': ' + (err || 'не найдено'));
+    }, networks);
 };
+
         this.create = function () {
             this.activity.loader(true);
 
