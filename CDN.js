@@ -62,28 +62,38 @@
         return Lampa.Utils.hash(s);
     }
 
-    /** GET JSON через Lampa.Reguest (как в lordfilmBASE + авто-обход 403) */
+    /** GET JSON через Lampa.Reguest + рабочий CORS-прокси при 403 */
     function getJson(url, call, error, customTimeout) {
         var net = new Lampa.Reguest();
-        net.timeout(customTimeout || 20000);
+        net.timeout(customTimeout || 15000);
         net.silent(url, function (data) {
             call(data);
         }, function (a, c) {
             if (a && a.status == 403 && url.indexOf('cdnvideohub.com') !== -1) {
-                var prox = new Date().getHours() % 2 ? 'https://workers.dev' : 'https://workers.dev';
+                var proxies = [
+                    'https://' + 'cors.nb557.' + 'workers.dev/',
+                    'https://' + 'cors.fx666.' + 'workers.dev/',
+                    'https://' + 'cors.nb557.' + 'deno.net/'
+                ];
                 var pos = url.indexOf('/');
                 if (pos !== -1 && url.charAt(pos + 1) === '/') pos++;
                 var part1 = pos !== -1 ? url.substring(0, pos + 1) : '';
                 var part2 = pos !== -1 ? url.substring(pos + 1) : url;
-                var proxUrl = prox + 'enc/' + encodeURIComponent(btoa('param/Origin=/param/Referer=/' + part1)) + '/' + part2;
+                var encPrefix = 'enc/' + encodeURIComponent(btoa('param/Origin=/param/Referer=/' + part1)) + '/' + part2;
 
-                var netProx = new Lampa.Reguest();
-                netProx.timeout(customTimeout || 10000);
-                netProx["native"](proxUrl, function (data) {
-                    call(data);
-                }, function (a2, c2) {
-                    if (error) error((a2 && a2.status ? a2.status : '') + ' ' + (c2 || ''));
-                }, false, { dataType: 'json' });
+                (function tryProxy(idx) {
+                    if (idx >= proxies.length) {
+                        if (error) error('403 Forbidden (all proxies failed)');
+                        return;
+                    }
+                    var netProx = new Lampa.Reguest();
+                    netProx.timeout(customTimeout || 8000);
+                    netProx["native"](proxies[idx] + encPrefix, function (data) {
+                        call(data);
+                    }, function () {
+                        tryProxy(idx + 1);
+                    }, false, { dataType: 'json' });
+                })(0);
                 return;
             }
             if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
