@@ -108,8 +108,9 @@
             var playerOrigin = 'https://' + 'player.' + 'cdnvideohub.com';
             var playerRef = playerOrigin + '/s2/v2.43.64/frame/';
             var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+            var reqMethod = isAndroid ? 'native' : 'silent';
 
-            net.silent(url, function (data) {
+            net[reqMethod](url, function (data) {
                 call(data);
             }, function (a, c) {
                 if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
@@ -774,11 +775,12 @@ viewed.push(hash);
 item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
 Lampa.Storage.set('online_view', viewed);
 }
-}, function () {
+}, function (errDetail) {
 element.loading = false;
 loading(false);
-Noty.show(Lampa.Lang.translate('online_mod_nolink') || 'Не удалось получить ссылку');
+Noty.show('Не удалось получить ссылку' + (errDetail ? ' (' + errDetail + ')' : ''));
 });
+
 }).on('hover:focus', function (e) {
 last = e.target;
 scroll.update($(e.target), true);
