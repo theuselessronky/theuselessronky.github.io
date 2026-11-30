@@ -1047,7 +1047,7 @@ function decodeKodikUrl(str) {
     if (!str) return '';
     if (str.indexOf('http') === 0) return str;
     if (str.indexOf('//') === 0) return 'https:' + str;
-    var shifts =;
+    var shifts = new Array(18, 13);
     for (var s = 0; s < shifts.length; s++) {
         var step = shifts[s];
         var shifted = str.replace(/[a-zA-Z]/g, function (c) {
