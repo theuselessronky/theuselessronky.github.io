@@ -25,10 +25,20 @@
     var KODIK_PROXIES = [
         'https://' + 'corsproxy.io' + '/?url='
     ];
+    var KODIK_BUILTIN_TOKENS = [
+        '625a374128f274373a55142429216143',
+        '71aa2680796330576442416343474265',
+        'a2780520413384523892174974667028'
+    ];
 
-    function getKodikToken() {
-        var t = String(Storage.get(KEY_KODIK_TOKEN, '') || '').trim();
-        return t || 'b7cc4293ed475c4ad1fd599d114f4435';
+    function getKodikTokensList() {
+        var custom = String(Storage.get(KEY_KODIK_TOKEN, '') || '').trim();
+        var list = [];
+        if (custom && custom !== 'b7cc4293ed475c4ad1fd599d114f4435') list.push(custom);
+        KODIK_BUILTIN_TOKENS.forEach(function (t) {
+            if (list.indexOf(t) === -1) list.push(t);
+        });
+        return list;
     }
 
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
@@ -1037,19 +1047,24 @@ function decodeKodikUrl(str) {
     if (!str) return '';
     if (str.indexOf('http') === 0) return str;
     if (str.indexOf('//') === 0) return 'https:' + str;
-    var shifted = str.replace(/[a-zA-Z]/g, function (c) {
-        var code = c.charCodeAt(0);
-        var limit = c <= 'Z' ? 90 : 122;
-        code += 13;
-        if (code > limit) code -= 26;
-        return String.fromCharCode(code);
-    });
-    try {
-        var dec = atob(shifted);
-        return dec.indexOf('//') === 0 ? 'https:' + dec : dec;
-    } catch (e) {
-        return '';
+    var shifts =;
+    for (var s = 0; s < shifts.length; s++) {
+        var step = shifts[s];
+        var shifted = str.replace(/[a-zA-Z]/g, function (c) {
+            var code = c.charCodeAt(0);
+            var limit = c <= 'Z' ? 90 : 122;
+            code += step;
+            if (code > limit) code -= 26;
+            return String.fromCharCode(code);
+        });
+        try {
+            var dec = atob(shifted);
+            if (dec.indexOf('http') === 0 || dec.indexOf('//') === 0) {
+                return dec.indexOf('//') === 0 ? 'https:' + dec : dec;
+            }
+        } catch (e) { }
     }
+    return '';
 }
 
 function kodikNativeReq(url, dataType, postData, onOk, onErr, customTimeout) {
@@ -1092,12 +1107,21 @@ function getKodikStream(element, call, error) {
         var typeMatch = /videoInfo\.type\s*=\s*'([^']+)'/.exec(html);
         var hashMatch = /videoInfo\.hash\s*=\s*'([^']+)'/.exec(html);
         var idMatch = /videoInfo\.id\s*=\s*'([^']+)'/.exec(html);
+        var epMatch = /type:"POST",url:atob\("([^"]+)"\)/i.exec(html);
 
         if (!typeMatch || !hashMatch || !idMatch) return error('не найдены параметры плеера');
 
+        var endpoint = '/ftor';
+        if (epMatch) {
+            try {
+                var decEp = atob(epMatch[idx]);
+                if (decEp.indexOf('/') === 0) endpoint = decEp;
+            } catch (e) { }
+        }
+
         var domainMatch = link.match(/^https?:\/\/([^\/]+)/);
         var domain = domainMatch ? domainMatch[idx] : 'kodik.info';
-        var apiPost = 'https://' + domain + '/ftor';
+        var apiPost = 'https://' + domain + endpoint;
         var postData = 'type=' + encodeURIComponent(typeMatch[idx]) +
             '&hash=' + encodeURIComponent(hashMatch[idx]) +
             '&id=' + encodeURIComponent(idMatch[idx]);
@@ -1145,15 +1169,28 @@ function searchKodik(searchMovie) {
     var imdb = String(searchMovie.imdb_id || '').trim();
     var kodikApi = getKodikApi();
     var useProxy = flagOn(KEY_KODIK_PROXY, true);
+    var tokens = getKodikTokensList();
 
-    var token = getKodikToken();
+    function tryWithToken(tIdx, useImdb) {
+        if (tIdx >= tokens.length) {
+            loading(false);
+            return empty('Токены Kodik отклонены (401) или API не ответил.');
+        }
 
-    function runSearch(rawUrl, fallbackToTitle) {
-        kodikSmartReq(rawUrl, 'json', false, useProxy, function (data) {
+        var token = tokens[tIdx];
+        var queryPart = (useImdb && imdb && !object.clarification)
+            ? ('imdb_id=' + encodeURIComponent(imdb))
+            : ('title=' + encodeURIComponent(title));
+        var rawUrl = kodikApi + '/search?token=' + encodeURIComponent(token) + '&' + queryPart + '&with_episodes=true&with_material_data=true';
+
+        kodikSmartReq(rawUrl, 'json', {}, useProxy, function (data) {
             if (destroyed) return;
+            if (data && data.error) {
+                return tryWithToken(tIdx + 1, useImdb);
+            }
             var results = (data && data.results) || [];
-            if (!results.length && fallbackToTitle && title) {
-                return runSearch(kodikApi + '/search?token=' + encodeURIComponent(token) + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
+            if (!results.length && useImdb && imdb && title) {
+                return tryWithToken(tIdx, false);
             }
             if (!results.length) {
                 loading(false);
@@ -1206,17 +1243,14 @@ function searchKodik(searchMovie) {
             });
             append(filtred());
         }, function () {
-            if (!destroyed) empty('API Kodik не ответил (проверь зеркало или VPN).');
+            if (!destroyed) tryWithToken(tIdx + 1, useImdb);
         });
     }
 
-    if (imdb && !object.clarification) {
-        runSearch(kodikApi + '/search?token=' + encodeURIComponent(token) + '&imdb_id=' + encodeURIComponent(imdb) + '&with_episodes=true&with_material_data=true', true);
-    } else if (title) {
-        runSearch(kodikApi + '/search?token=' + encodeURIComponent(token) + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
-    } else {
-        empty('Нет названия для поиска в Kodik.');
+    if (!imdb && !title) {
+        return empty('Нет названия для поиска в Kodik.');
     }
+    tryWithToken(0, Boolean(imdb && !object.clarification));
 }
 
 function changeSource(newSource) {
