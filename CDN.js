@@ -62,40 +62,13 @@
         return Lampa.Utils.hash(s);
     }
 
-    /** GET JSON через Lampa.Reguest + рабочий CORS-прокси при 403 */
+    /** GET JSON через Lampa.Reguest (как в оригинальном lordfilmBASE) */
     function getJson(url, call, error, customTimeout) {
         var net = new Lampa.Reguest();
-        net.timeout(customTimeout || 15000);
+        net.timeout(customTimeout || 20000);
         net.silent(url, function (data) {
             call(data);
         }, function (a, c) {
-            if (a && a.status == 403 && url.indexOf('cdnvideohub.com') !== -1) {
-                var proxies = [
-                    'https://' + 'cors.nb557.' + 'workers.dev/',
-                    'https://' + 'cors.fx666.' + 'workers.dev/',
-                    'https://' + 'cors.nb557.' + 'deno.net/'
-                ];
-                var pos = url.indexOf('/');
-                if (pos !== -1 && url.charAt(pos + 1) === '/') pos++;
-                var part1 = pos !== -1 ? url.substring(0, pos + 1) : '';
-                var part2 = pos !== -1 ? url.substring(pos + 1) : url;
-                var encPrefix = 'enc/' + encodeURIComponent(btoa('param/Origin=/param/Referer=/' + part1)) + '/' + part2;
-
-                (function tryProxy(idx) {
-                    if (idx >= proxies.length) {
-                        if (error) error('403 Forbidden (all proxies failed)');
-                        return;
-                    }
-                    var netProx = new Lampa.Reguest();
-                    netProx.timeout(customTimeout || 8000);
-                    netProx["native"](proxies[idx] + encPrefix, function (data) {
-                        call(data);
-                    }, function () {
-                        tryProxy(idx + 1);
-                    }, false, { dataType: 'json' });
-                })(0);
-                return;
-            }
             if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
         }, false, { dataType: 'json' });
         return net;
@@ -714,16 +687,8 @@ scroll.update($(e.target), true);
 scroll.append(item);
 });
 
-// Предзагружаем ссылки для текущей выбранной озвучки и сезона (как в lordfilmBASE)
-eachLimit(items, 5, function (elem, done) {
-    if (destroyed || elem.stream) return done();
-    getStream(elem, function () {
-        done();
-    }, function () {
-        done();
-    });
+scroll.append(item);
 });
-
 _this.start(true);
 }
 
