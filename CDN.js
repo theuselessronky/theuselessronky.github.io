@@ -1146,12 +1146,14 @@ function searchKodik(searchMovie) {
     var kodikApi = getKodikApi();
     var useProxy = flagOn(KEY_KODIK_PROXY, true);
 
+    var token = getKodikToken();
+
     function runSearch(rawUrl, fallbackToTitle) {
         kodikSmartReq(rawUrl, 'json', false, useProxy, function (data) {
             if (destroyed) return;
             var results = (data && data.results) || [];
             if (!results.length && fallbackToTitle && title) {
-                return runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
+                return runSearch(kodikApi + '/search?token=' + encodeURIComponent(token) + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
             }
             if (!results.length) {
                 loading(false);
@@ -1209,9 +1211,9 @@ function searchKodik(searchMovie) {
     }
 
     if (imdb && !object.clarification) {
-        runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&imdb_id=' + encodeURIComponent(imdb) + '&with_episodes=true&with_material_data=true', true);
+        runSearch(kodikApi + '/search?token=' + encodeURIComponent(token) + '&imdb_id=' + encodeURIComponent(imdb) + '&with_episodes=true&with_material_data=true', true);
     } else if (title) {
-        runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
+        runSearch(kodikApi + '/search?token=' + encodeURIComponent(token) + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
     } else {
         empty('Нет названия для поиска в Kodik.');
     }
