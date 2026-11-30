@@ -1,7 +1,12 @@
 (function () {
     'use strict';
 
-    if (window.lordfilm_online_loaded) return;
+    console.warn('=== [CDN PLUGIN] ЗАГРУЗКА НОВОЙ ВЕРСИИ v2 ===');
+
+    if (window.lordfilm_online_loaded) {
+        console.warn('=== [CDN PLUGIN] ДУБЛИКАТ ЗАГРУЗКИ ПРОПУЩЕН ===');
+        return;
+    }
     window.lordfilm_online_loaded = true;
 
     var Storage = Lampa.Storage;
@@ -819,6 +824,7 @@ networks = null;
         '</div>';
 
     function openLordFilm(movie) {
+        console.warn('=== [CDN PLUGIN] НАЖАТА КНОПКА CDN ===', movie && (movie.title || movie.name));
         var title = movie.title || movie.name || '';
         Lampa.Component.add('lordfilm_online', component);
         Lampa.Activity.push({
