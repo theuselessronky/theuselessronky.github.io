@@ -241,7 +241,7 @@
         // Для LordFilm пробуем сначала прямой IMDB
         if (!isAnix) {
             var imdb = String(card.imdb_id || '').replace(/^tt0*/, '');
-            if (imdb) return call({ url: playlistUrlImdb(imdb, activePub), idKey: 'imdb:' + imdb });
+            if (imdb) return call({ url: playlistUrlImdb(imdb, activePub), idKey: 'imdb:' + imdb, titleId: imdb, pub: activePub, aggr: 'imdb' });
 
             if (card.source == 'tmdb' && card.id && Lampa.TMDB && Lampa.TMDB.external_imdb_id) {
                 try {
@@ -253,17 +253,17 @@
                         }
                     }, 3000);
 
-                    Lampa.TMDB.external_imdb_id({
-                        type: isSerialCard(card) ? 'tv' : 'movie',
-                        id: card.id
-                    }, function (id) {
-                        if (tmdbDone) return;
-                        tmdbDone = true;
-                        clearTimeout(tmdbTimer);
-                        id = String(id || '').replace(/^tt0*/, '');
-                        if (id) return call({ url: playlistUrlImdb(id, activePub), idKey: 'imdb:' + id });
-                        mirrorFallback();
-                    });
+            Lampa.TMDB.external_imdb_id({
+                type: isSerialCard(card) ? 'tv' : 'movie',
+                id: card.id
+            }, function (id) {
+                if (tmdbDone) return;
+                tmdbDone = true;
+                clearTimeout(tmdbTimer);
+                id = String(id || '').replace(/^tt0*/, '');
+                if (id) return call({ url: playlistUrlImdb(id, activePub), idKey: 'imdb:' + id, titleId: id, pub: activePub, aggr: 'imdb' });
+                mirrorFallback();
+            });
                     return;
                 } catch (e) { }
             }
@@ -337,9 +337,14 @@
                     var links = extractPageLinks(html);
                     if (!links.length) return tryQuery(i + 1);
                     tryPages(links, 0, function (titleId, pub, aggr) {
+                        var finalAggr = aggr || (isAnix ? 'mali' : 'kp');
+                        var finalPub = pub || activePub;
                         call({
-                            url: playlistUrlAggr(titleId, aggr || (isAnix ? 'mali' : 'kp'), pub || activePub),
-                            idKey: (aggr || (isAnix ? 'mali' : 'kp')) + ':' + titleId
+                            url: playlistUrlAggr(titleId, finalAggr, finalPub),
+                            idKey: finalAggr + ':' + titleId,
+                            titleId: titleId,
+                            pub: finalPub,
+                            aggr: finalAggr
                         });
                     }, function () {
                         tryQuery(i + 1);
@@ -443,6 +448,7 @@
         var idKey = '';
         var videoToken = '';
         var lastPlaylistUrl = '';
+        var lastMeta = { titleId: '', pub: '', aggr: '' };
 
         var choice = {
             season: 0,
@@ -650,6 +656,7 @@
                         title: voiceLabel(it),
                         quality: 'HLS / 1080p',
                         info: ' / ' + sourceTitle(currentSource),
+                        voiceName: it.voiceStudio || voiceLabel(it),
                         vkId: it.vkId
                     };
                 });
@@ -670,6 +677,7 @@
                     info: ' / ' + activeVoice,
                     season: activeSeason,
                     episode: ep,
+                    voiceName: it.voiceStudio || activeVoice,
                     vkId: it.vkId
                 };
             });
@@ -706,6 +714,54 @@
                 error(errMsg || 'request failed');
             });
             networks.push(net);
+        }
+
+        function openCvhIframePlayer(element) {
+            var wrap = $(
+                '<div class="cvh-lampa-overlay" style="position:fixed;inset:0;z-index:99999;background:#000;">' +
+                '  <div class="cvh-lampa-close selector" style="position:absolute;top:1.2em;right:1.5em;z-index:100000;background:rgba(0,0,0,0.7);color:#fff;padding:0.5em 1em;border-radius:0.5em;cursor:pointer;">✕ Закрыть (Назад)</div>' +
+                '  <div class="cvh-lampa-mount" style="width:100%;height:100%;"></div>' +
+                '</div>'
+            );
+
+            function closePlayer() {
+                wrap.remove();
+                Lampa.Controller.toggle('content');
+            }
+
+            wrap.find('.cvh-lampa-close').on('click hover:enter', closePlayer);
+            $('body').append(wrap);
+
+            Lampa.Controller.add('cvh_player', {
+                toggle: function () { },
+                back: closePlayer
+            });
+            Lampa.Controller.toggle('cvh_player');
+
+            function mountTag() {
+                var vp = document.createElement('video-player');
+                if (lastMeta.titleId) vp.setAttribute('data-title-id', String(lastMeta.titleId));
+                if (lastMeta.pub) vp.setAttribute('data-publisher-id', String(lastMeta.pub));
+                if (lastMeta.aggr) vp.setAttribute('data-aggregator', String(lastMeta.aggr));
+                if (element.season) vp.setAttribute('season', String(element.season));
+                if (element.episode) vp.setAttribute('episode', String(element.episode));
+                if (element.voiceName) vp.setAttribute('priority-voice', String(element.voiceName));
+                vp.setAttribute('tv-mode', 'true');
+                wrap.find('.cvh-lampa-mount').empty().append(vp);
+            }
+
+            if (window.customElements && window.customElements.get('video-player')) {
+                mountTag();
+            } else {
+                var s = document.createElement('script');
+                s.src = 'https://' + 'player.' + 'cdnvideohub.com' + '/s2/stable/video-player.umd.js';
+                s.onload = mountTag;
+                s.onerror = function () {
+                    closePlayer();
+                    Noty.show('Не удалось загрузить плеер CDN VideoHub');
+                };
+                document.head.appendChild(s);
+            }
         }
 
 function append(items) {
@@ -774,10 +830,10 @@ viewed.push(hash);
 item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
 Lampa.Storage.set('online_view', viewed);
 }
-}, function (errDetail) {
+}, function () {
 element.loading = false;
 loading(false);
-Noty.show('Не удалось получить ссылку' + (errDetail ? ' (' + errDetail + ')' : ''));
+openCvhIframePlayer(element);
 });
 
 }).on('hover:focus', function (e) {
@@ -952,7 +1008,8 @@ function searchAnilibria(searchMovie) {
             }
 
             if (items.length === 1 && cards.length === 1 && is_sure) {
-                var c0 = cards;
+                var firstIdx = 0;
+                var c0 = cards[firstIdx];
                 var exactMatch = false;
                 if (orig_titles.length) exactMatch |= modEqualAnyTitle([c0.en_title, c0.ru_title, c0.alt_title], orig_titles);
                 if (select_title) exactMatch |= modEqualAnyTitle([c0.ru_title, c0.en_title, c0.alt_title], [select_title]);
@@ -1023,6 +1080,11 @@ this.search = function () {
     resolvePlaylist(searchMovie, currentSource, function (target) {
         idKey = target.idKey;
         lastPlaylistUrl = target.url;
+        lastMeta = {
+            titleId: target.titleId || '',
+            pub: target.pub || '',
+            aggr: target.aggr || ''
+        };
         videoToken = '';
         var net = getJson(target.url, function (data) {
             if (destroyed) return;
