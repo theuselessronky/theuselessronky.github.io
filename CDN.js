@@ -89,9 +89,9 @@
             (Array.isArray(card.origin_country) && card.origin_country.indexOf('JP') !== -1) ||
             (Array.isArray(card.production_countries) && card.production_countries.some(function (c) { return c && c.iso_3166_1 === 'JP'; }));
 
-        // Если в TMDB нет данных о жанрах/стране вообще — не блокируем, чтобы не сломать поиск
         if (!card.genre_ids && !card.genres && !card.original_language && !card.origin_country) return true;
-        return hasAnimGenre && isJapanese;
+        if (card.original_language && card.original_language !== 'ja' && !isJapanese) return false;
+        return hasAnimGenre || isJapanese;
     }
 
     function fileHash() {
@@ -99,8 +99,42 @@
         return Lampa.Utils.hash(s);
     }
 
-    /** GET JSON через Lampa.Reguest (как в оригинальном lordfilmBASE) */
+    /** GET JSON: для cdnvideohub сбрасываем Referer, чтобы токен vt не отклонялся с 403 */
     function getJson(url, call, error, customTimeout) {
+        if (typeof fetch !== 'undefined' && url.indexOf('cdnvideohub.com') !== -1) {
+            var aborted = false;
+            var timer = setTimeout(function () {
+                if (!aborted) {
+                    aborted = true;
+                    if (error) error('timeout');
+                }
+            }, customTimeout || 15000);
+
+            fetch(url, {
+                method: 'GET',
+                mode: 'cors',
+                credentials: 'omit',
+                referrerPolicy: 'no-referrer'
+            }).then(function (res) {
+                if (aborted) return null;
+                clearTimeout(timer);
+                if (!res.ok) {
+                    if (error) error(res.status + ' ' + res.statusText);
+                    return null;
+                }
+                return res.json();
+            }).then(function (data) {
+                if (!aborted && data) call(data);
+            }).catch(function (err) {
+                if (!aborted) {
+                    clearTimeout(timer);
+                    if (error) error(err && err.message ? err.message : 'fetch error');
+                }
+            });
+
+            return { clear: function () { aborted = true; clearTimeout(timer); } };
+        }
+
         var net = new Lampa.Reguest();
         net.timeout(customTimeout || 20000);
         net.silent(url, function (data) {
@@ -858,91 +892,87 @@ function showAnilibriaSimilars(items, fallbackTitle) {
 }
 
 function searchAnilibria(searchMovie) {
-    var queries = [];
-    function addQ(q) {
-        if (!q || typeof q !== 'string') return;
-        // Очищаем год в конце подсказки поиска ("ДжоДжо 2012" -> "ДжоДжо")
-        var clean = q.replace(/\s+\d{4}$/, '').trim();
-        if (clean && queries.indexOf(clean) === -1) queries.push(clean);
+    var select_title = searchMovie._priorityQuery || searchMovie.title || searchMovie.name || '';
+    select_title = select_title.replace(/\s+\d{4}$/, '').trim();
+    if (!select_title) return empty('Нет названия для поиска в AniLibria.');
+
+    var search_date = (!object.clarification && (searchMovie.release_date || searchMovie.first_air_date || searchMovie.last_air_date)) || '0000';
+    var search_year = parseInt((search_date + '').slice(0, 4), 10) || 0;
+
+    var orig_titles = [];
+    if (searchMovie.alternative_titles && searchMovie.alternative_titles.results) {
+        orig_titles = searchMovie.alternative_titles.results.map(function (t) { return t.title; });
     }
+    if (searchMovie.original_title) orig_titles.push(searchMovie.original_title);
+    if (searchMovie.original_name) orig_titles.push(searchMovie.original_name);
 
-    if (searchMovie._priorityQuery) addQ(searchMovie._priorityQuery);
-    addQ(searchMovie.title);
-    addQ(searchMovie.name);
-    addQ(searchMovie.original_title);
-    addQ(searchMovie.original_name);
-
-    var searchYear = parseInt(String(searchMovie.release_date || searchMovie.first_air_date || '').slice(0, 4), 10) || 0;
-
-    function runLibriaQueries() {
-        if (!queries.length) return empty('Нет названия для поиска в AniLibria.');
-        var want = queries.map(function (q) { return norm(q); }).filter(Boolean);
-
-        (function tryLibriaQuery(qIdx) {
-            if (qIdx >= queries.length) {
-                return empty(Lampa.Lang.translate('online_mod_query_start') + ' (' + (queries[0] || '') + ') ' + Lampa.Lang.translate('online_mod_query_end'));
-            }
-
-            var searchUrl = ANILIBRIA_API + '/app/search/releases?query=' + encodeURIComponent(queries[qIdx]);
-            var net = getJson(searchUrl, function (list) {
-                if (destroyed) return;
-                if (!list || !(list instanceof Array) || !list.length) {
-                    return tryLibriaQuery(qIdx + 1);
-                }
-
-                // 1. Точное совпадение названия
-                var exact = list.filter(function (c) {
-                    var r = norm(c.name && c.name.main);
-                    var e = norm(c.name && c.name.english);
-                    var a = norm(c.name && c.name.alternative);
-                    return want.some(function (w) {
-                        return (r && r === w) || (e && e === w) || (a && a === w);
-                    });
-                });
-
-                if (exact.length > 1 && searchYear) {
-                    var byYear = exact.filter(function (c) {
-                        return c.year && Math.abs(parseInt(c.year, 10) - searchYear) <= 1;
-                    });
-                    if (byYear.length) exact = byYear;
-                }
-
-                if (exact.length === 1) {
-                    return loadAnilibriaRelease(exact[0].id, queries[qIdx]);
-                }
-
-                // 2. Как в anilibria2 (AniLibria.top) из online_mod: если есть несколько совпадений или поисковик вернул список релизов — выводим их папками на выбор
-                var toShow = exact.length > 1 ? exact : list;
-                if (toShow.length) {
-                    return showAnilibriaSimilars(toShow, queries[qIdx]);
-                }
-
-                tryLibriaQuery(qIdx + 1);
-            }, function () {
-                if (!destroyed) empty('AniLibria не нашел релиз или API не отвечает.');
+    var url = ANILIBRIA_API + '/app/search/releases?query=' + encodeURIComponent(select_title);
+    var net = getJson(url, function (items) {
+        if (destroyed) return;
+        if (items && items.length && items.forEach) {
+            var is_sure = false;
+            items.forEach(function (c) {
+                c.ru_title = c.name && c.name.main;
+                c.en_title = c.name && c.name.english;
+                c.alt_title = c.name && c.name.alternative;
             });
-            networks.push(net);
-        })(0);
-    }
 
-    // Подтягиваем английское название из TMDB, так как для аниме original_name часто на японском (кандзи)
-    if (searchMovie.id && (searchMovie.source === 'tmdb' || searchMovie.source === 'cub') && typeof Lampa.TMDB !== 'undefined' && Lampa.TMDB.api) {
-        var tmdbType = isSerialCard(searchMovie) ? 'tv' : 'movie';
-        var tmdbUrl = Lampa.TMDB.api(tmdbType + '/' + searchMovie.id + '?api_key=4ef0d7355d9ffb5151e987764708ce96&language=en-US');
-        var netTmdb = getJson(tmdbUrl, function (meta) {
-            if (meta) {
-                addQ(meta.title);
-                addQ(meta.name);
+            var cards = items;
+            if (cards.length) {
+                if (orig_titles.length) {
+                    var tmp = cards.filter(function (c) {
+                        var wantOrig = orig_titles.map(norm).filter(Boolean);
+                        var cTitles = [c.en_title, c.ru_title, c.alt_title].map(norm).filter(Boolean);
+                        return wantOrig.some(function (w) { return cTitles.some(function (ct) { return ct.indexOf(w) !== -1; }); });
+                    });
+                    if (tmp.length) {
+                        cards = tmp;
+                        is_sure = true;
+                    }
+                }
+
+                if (select_title) {
+                    var wSel = norm(select_title);
+                    var tmp2 = cards.filter(function (c) {
+                        var cTitles = [c.ru_title, c.en_title, c.alt_title].map(norm).filter(Boolean);
+                        return cTitles.some(function (ct) { return ct.indexOf(wSel) !== -1; });
+                    });
+                    if (tmp2.length) {
+                        cards = tmp2;
+                        is_sure = true;
+                    }
+                }
+
+                if (cards.length > 1 && search_year) {
+                    var tmp3 = cards.filter(function (c) { return c.year == search_year; });
+                    if (!tmp3.length) tmp3 = cards.filter(function (c) { return c.year && c.year > search_year - 2 && c.year < search_year + 2; });
+                    if (tmp3.length) cards = tmp3;
+                }
             }
-            runLibriaQueries();
-        }, function () {
-            runLibriaQueries();
-        }, 4000);
-        networks.push(netTmdb);
-        return;
-    }
 
-    runLibriaQueries();
+            if (cards.length == 1 && is_sure) {
+                if (search_year && cards[0].year) {
+                    is_sure = cards[0].year > search_year - 2 && cards[0].year < search_year + 2;
+                }
+                if (is_sure) {
+                    var c0 = [cards[0].ru_title, cards[0].en_title, cards[0].alt_title].map(norm).filter(Boolean);
+                    var allWant = orig_titles.concat([select_title]).map(norm).filter(Boolean);
+                    is_sure = allWant.some(function (w) { return c0.indexOf(w) !== -1; });
+                }
+            }
+
+            if (cards.length == 1 && is_sure) {
+                loadAnilibriaRelease(cards[0].id, select_title);
+            } else {
+                showAnilibriaSimilars(items, select_title);
+            }
+        } else {
+            empty((Lampa.Lang.translate('online_mod_query_start') || 'По запросу') + ' (' + select_title + ') ' + (Lampa.Lang.translate('online_mod_query_end') || 'нет результатов'));
+        }
+    }, function () {
+        if (!destroyed) empty('API AniLibria не ответил.');
+    });
+    networks.push(net);
 }
 
 function changeSource(newSource) {
