@@ -99,45 +99,27 @@
         return Lampa.Utils.hash(s);
     }
 
-    /** GET JSON: для cdnvideohub передаем Origin/Referer iframe-плеера (player.cdnvideohub.com) */
+    /** GET JSON: для cdnvideohub используем заголовки плеера на Android и прямой запрос + fallback на сервере */
     function getJson(url, call, error, customTimeout) {
         var net = new Lampa.Reguest();
         net.timeout(customTimeout || 15000);
 
         if (url.indexOf('cdnvideohub.com') !== -1) {
-            var playerOrigin = 'https://' + 'player.cdnvideohub.com';
+            var playerOrigin = 'https://' + 'player.' + 'cdnvideohub.com';
             var playerRef = playerOrigin + '/s2/v2.43.64/frame/';
             var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
 
-            if (isAndroid) {
-                net["native"](url, function (data) {
-                    call(data);
-                }, function (a, c) {
-                    if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
-                }, false, {
-                    dataType: 'json',
-                    headers: {
-                        'Origin': playerOrigin,
-                        'Referer': playerRef
-                    }
-                });
-                return net;
-            }
-
-            // В браузере оба запроса (и playlist, и video) идут через один прокси с Origin/Referer плеера
-            var prox = 'https://' + 'cors.nb557.' + 'workers.dev/';
-            var proxEnc = 'param/Origin=' + encodeURIComponent(playerOrigin) + '/param/Referer=' + encodeURIComponent(playerRef) + '/';
-            var pos = url.indexOf('/');
-            if (pos !== -1 && url.charAt(pos + 1) === '/') pos++;
-            var part1 = pos !== -1 ? url.substring(0, pos + 1) : '';
-            var part2 = pos !== -1 ? url.substring(pos + 1) : url;
-            var proxUrl = prox + 'enc/' + encodeURIComponent(btoa(proxEnc + part1)) + '/' + part2;
-
-            net["native"](proxUrl, function (data) {
+            net.silent(url, function (data) {
                 call(data);
             }, function (a, c) {
                 if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
-            }, false, { dataType: 'json' });
+            }, false, {
+                dataType: 'json',
+                headers: isAndroid ? {
+                    'Origin': playerOrigin,
+                    'Referer': playerRef
+                } : {}
+            });
             return net;
         }
 
@@ -969,7 +951,7 @@ function searchAnilibria(searchMovie) {
             }
 
             if (items.length === 1 && cards.length === 1 && is_sure) {
-                var c0 = cards[0];
+                var c0 = cards;
                 var exactMatch = false;
                 if (orig_titles.length) exactMatch |= modEqualAnyTitle([c0.en_title, c0.ru_title, c0.alt_title], orig_titles);
                 if (select_title) exactMatch |= modEqualAnyTitle([c0.ru_title, c0.en_title, c0.alt_title], [select_title]);
