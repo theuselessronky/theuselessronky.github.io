@@ -1056,13 +1056,21 @@ function kodikNativeReq(url, dataType, postData, onOk, onErr) {
     return net;
 }
 
+function kodikWrapEnc(proxyBase, rawUrl) {
+    var pos = rawUrl.indexOf('/');
+    if (pos !== -1 && rawUrl.charAt(pos + 1) === '/') pos++;
+    var part1 = pos !== -1 ? rawUrl.substring(0, pos + 1) : '';
+    var part2 = pos !== -1 ? rawUrl.substring(pos + 1) : rawUrl;
+    return proxyBase + 'enc/' + encodeURIComponent(btoa('param/Origin=/param/Referer=/' + part1)) + '/' + part2;
+}
+
 function kodikSmartReq(rawUrl, dataType, postData, useProxy, onOk, onErr) {
     kodikNativeReq(rawUrl, dataType, postData, onOk, function () {
         if (destroyed) return;
         if (!useProxy) return onErr && onErr();
         (function tryProx(idx) {
             if (idx >= KODIK_PROXIES.length) return onErr && onErr();
-            kodikNativeReq(KODIK_PROXIES[idx] + rawUrl, dataType, postData, onOk, function () {
+            kodikNativeReq(kodikWrapEnc(KODIK_PROXIES[idx], rawUrl), dataType, postData, onOk, function () {
                 if (!destroyed) tryProx(idx + 1);
             });
         })(0);
