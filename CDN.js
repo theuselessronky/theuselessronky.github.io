@@ -603,10 +603,10 @@
                 element.stream = pick.url;
                 element.qualitys = qualities;
                 call(element);
-            }, function (errStr) {
+            }, function () {
                 if (destroyed) return;
-                // Если vkId из IMDB-плейлиста отдал 403 — пробуем переискать тайтл через зеркало (aggr=kp)
-                if (errStr && errStr.indexOf('403') !== -1 && idKey && idKey.indexOf('imdb:') === 0 && !element._kpRetried) {
+                // Если vkId из IMDB-плейлиста не отдался (403/ошибка) — переискиваем через зеркало (aggr=kp)
+                if (idKey && idKey.indexOf('imdb:') === 0 && !element._kpRetried) {
                     element._kpRetried = true;
                     var noImdbCard = Object.assign({}, object.movie, { imdb_id: '', source: '' });
                     resolvePlaylist(noImdbCard, currentSource, function (target) {
