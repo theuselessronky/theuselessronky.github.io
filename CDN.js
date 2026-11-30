@@ -22,7 +22,11 @@
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
     var KODIK_TOKEN = '447d179e875efe44217f20d1ee2146be';
-    var KODIK_PROXY_URL = 'https://' + 'cors.nb557.workers.dev/';
+    var KODIK_PROXIES = [
+        'https://' + 'cors.nb557.' + 'workers.dev/',
+        'https://' + 'cors.fx666.' + 'workers.dev/',
+        'https://' + 'cors.nb557.' + 'deno.net/'
+    ];
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
     var PUB_SHIKIMORI = 3058;               // publisher id Shikimori
     var PUB = PUB_LORDFILM;
@@ -1044,8 +1048,25 @@ function decodeKodikUrl(str) {
     }
 }
 
-function kodikProxyWrap(url) {
-    return KODIK_PROXY_URL + url;
+function kodikNativeReq(url, dataType, postData, onOk, onErr) {
+    var net = new Lampa.Reguest();
+    net.timeout(8000);
+    net["native"](url, onOk, onErr, postData || false, { dataType: dataType });
+    networks.push(net);
+    return net;
+}
+
+function kodikSmartReq(rawUrl, dataType, postData, useProxy, onOk, onErr) {
+    kodikNativeReq(rawUrl, dataType, postData, onOk, function () {
+        if (destroyed) return;
+        if (!useProxy) return onErr && onErr();
+        (function tryProx(idx) {
+            if (idx >= KODIK_PROXIES.length) return onErr && onErr();
+            kodikNativeReq(KODIK_PROXIES[idx] + rawUrl, dataType, postData, onOk, function () {
+                if (!destroyed) tryProx(idx + 1);
+            });
+        })(0);
+    });
 }
 
 function getKodikStream(element, call, error) {
@@ -1056,74 +1077,58 @@ function getKodikStream(element, call, error) {
 
     var useProxy = flagOn(KEY_KODIK_PROXY, true);
 
-    function fetchPage(targetUrl, allowProxyRetry) {
-        var net = getText(targetUrl, function (html) {
+    kodikSmartReq(link, 'text', false, useProxy, function (html) {
+        if (destroyed) return;
+        var idx = 1;
+        var urlParamsMatch = /var\s+urlParams\s*=\s*'([^']+)'/.exec(html);
+        var typeMatch = /videoInfo\.type\s*=\s*'([^']+)'/.exec(html);
+        var hashMatch = /videoInfo\.hash\s*=\s*'([^']+)'/.exec(html);
+        var idMatch = /videoInfo\.id\s*=\s*'([^']+)'/.exec(html);
+
+        if (!typeMatch || !hashMatch || !idMatch) return error('не найдены параметры плеера');
+
+        var domainMatch = link.match(/^https?:\/\/([^\/]+)/);
+        var domain = domainMatch ? domainMatch[idx] : 'kodik.info';
+        var apiPost = 'https://' + domain + '/ftor';
+        var postData = 'type=' + encodeURIComponent(typeMatch[idx]) +
+            '&hash=' + encodeURIComponent(hashMatch[idx]) +
+            '&id=' + encodeURIComponent(idMatch[idx]);
+
+        if (urlParamsMatch) {
+            try {
+                var up = JSON.parse(urlParamsMatch[idx]);
+                if (up.d) postData += '&d=' + encodeURIComponent(up.d);
+                if (up.d_sign) postData += '&d_sign=' + encodeURIComponent(up.d_sign);
+                if (up.pd) postData += '&pd=' + encodeURIComponent(up.pd);
+                if (up.pd_sign) postData += '&pd_sign=' + encodeURIComponent(up.pd_sign);
+                if (up.ref) postData += '&ref=' + encodeURIComponent(up.ref);
+                if (up.ref_sign) postData += '&ref_sign=' + encodeURIComponent(up.ref_sign);
+            } catch (e) { }
+        }
+
+        kodikSmartReq(apiPost, 'json', postData, useProxy, function (res) {
             if (destroyed) return;
-            var idx = 1;
-            var urlParamsMatch = /var\s+urlParams\s*=\s*'([^']+)'/.exec(html);
-            var typeMatch = /videoInfo\.type\s*=\s*'([^']+)'/.exec(html);
-            var hashMatch = /videoInfo\.hash\s*=\s*'([^']+)'/.exec(html);
-            var idMatch = /videoInfo\.id\s*=\s*'([^']+)'/.exec(html);
+            var links = res && res.links;
+            if (!links) return error('пустые ссылки Kodik');
+            var z = 0;
+            var qMap = {};
+            if (links['1080'] && links['1080'][z]) qMap['1080p'] = decodeKodikUrl(links['1080'][z].src);
+            if (links['720'] && links['720'][z]) qMap['720p'] = decodeKodikUrl(links['720'][z].src);
+            if (links['480'] && links['480'][z]) qMap['480p'] = decodeKodikUrl(links['480'][z].src);
+            if (links['360'] && links['360'][z]) qMap['360p'] = decodeKodikUrl(links['360'][z].src);
 
-            if (!typeMatch || !hashMatch || !idMatch) return error('не найдены параметры плеера');
-
-            var domainMatch = link.match(/^https?:\/\/([^\/]+)/);
-            var domain = domainMatch ? domainMatch[idx] : 'kodik.info';
-            var apiPost = 'https://' + domain + '/ftor';
-            var postData = 'type=' + encodeURIComponent(typeMatch[idx]) +
-                '&hash=' + encodeURIComponent(hashMatch[idx]) +
-                '&id=' + encodeURIComponent(idMatch[idx]);
-
-            if (urlParamsMatch) {
-                try {
-                    var up = JSON.parse(urlParamsMatch[idx]);
-                    if (up.d) postData += '&d=' + encodeURIComponent(up.d);
-                    if (up.d_sign) postData += '&d_sign=' + encodeURIComponent(up.d_sign);
-                    if (up.pd) postData += '&pd=' + encodeURIComponent(up.pd);
-                    if (up.pd_sign) postData += '&pd_sign=' + encodeURIComponent(up.pd_sign);
-                    if (up.ref) postData += '&ref=' + encodeURIComponent(up.ref);
-                    if (up.ref_sign) postData += '&ref_sign=' + encodeURIComponent(up.ref_sign);
-                } catch (e) { }
-            }
-
-            function postFtor(postUrl, allowFtorRetry) {
-                var netFtor = new Lampa.Reguest();
-                netFtor.timeout(10000);
-                netFtor["native"](postUrl, function (res) {
-                    if (destroyed) return;
-                    var links = res && res.links;
-                    if (!links) return error('пустые ссылки Kodik');
-                    var z = 0;
-                    var qMap = {};
-                    if (links['1080'] && links['1080'][z]) qMap['1080p'] = decodeKodikUrl(links['1080'][z].src);
-                    if (links['720'] && links['720'][z]) qMap['720p'] = decodeKodikUrl(links['720'][z].src);
-                    if (links['480'] && links['480'][z]) qMap['480p'] = decodeKodikUrl(links['480'][z].src);
-                    if (links['360'] && links['360'][z]) qMap['360p'] = decodeKodikUrl(links['360'][z].src);
-
-                    var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
-                    var pick = pickQuality(qMap, pref);
-                    if (!pick) return error('нет доступного качества');
-                    element.stream = pick.url;
-                    element.qualitys = qMap;
-                    call(element);
-                }, function () {
-                    if (destroyed) return;
-                    if (allowFtorRetry && useProxy) return postFtor(kodikProxyWrap(apiPost), false);
-                    error('ошибка /ftor Kodik');
-                }, postData, { dataType: 'json' });
-                networks.push(netFtor);
-            }
-
-            postFtor(apiPost, true);
+            var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+            var pick = pickQuality(qMap, pref);
+            if (!pick) return error('нет доступного качества');
+            element.stream = pick.url;
+            element.qualitys = qMap;
+            call(element);
         }, function () {
-            if (destroyed) return;
-            if (allowProxyRetry && useProxy) return fetchPage(kodikProxyWrap(link), false);
-            error('страница Kodik не ответила');
+            if (!destroyed) error('ошибка /ftor Kodik');
         });
-        networks.push(net);
-    }
-
-    fetchPage(link, true);
+    }, function () {
+        if (!destroyed) error('страница Kodik не ответила');
+    });
 }
 
 function searchKodik(searchMovie) {
@@ -1133,13 +1138,12 @@ function searchKodik(searchMovie) {
     var kodikApi = getKodikApi();
     var useProxy = flagOn(KEY_KODIK_PROXY, true);
 
-    function runSearch(rawUrl, fallbackToTitle, viaProxy) {
-        var reqUrl = viaProxy ? kodikProxyWrap(rawUrl) : rawUrl;
-        var net = getJson(reqUrl, function (data) {
+    function runSearch(rawUrl, fallbackToTitle) {
+        kodikSmartReq(rawUrl, 'json', false, useProxy, function (data) {
             if (destroyed) return;
             var results = (data && data.results) || [];
             if (!results.length && fallbackToTitle && title) {
-                return runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false, viaProxy);
+                return runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
             }
             if (!results.length) {
                 loading(false);
@@ -1192,19 +1196,14 @@ function searchKodik(searchMovie) {
             });
             append(filtred());
         }, function () {
-            if (destroyed) return;
-            if (!viaProxy && useProxy) {
-                return runSearch(rawUrl, fallbackToTitle, true);
-            }
-            empty('API Kodik не ответил.');
+            if (!destroyed) empty('API Kodik не ответил (проверь зеркало или VPN).');
         });
-        networks.push(net);
     }
 
     if (imdb && !object.clarification) {
-        runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&imdb_id=' + encodeURIComponent(imdb) + '&with_episodes=true&with_material_data=true', true, false);
+        runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&imdb_id=' + encodeURIComponent(imdb) + '&with_episodes=true&with_material_data=true', true);
     } else if (title) {
-        runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false, false);
+        runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
     } else {
         empty('Нет названия для поиска в Kodik.');
     }
