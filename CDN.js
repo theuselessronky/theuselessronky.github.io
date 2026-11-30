@@ -62,33 +62,30 @@
         return Lampa.Utils.hash(s);
     }
 
-    /** GET JSON через Lampa.Reguest (native как в online_mod) */
+    /** GET JSON через Lampa.Reguest**/
     function getJson(url, call, error, customTimeout) {
         var net = new Lampa.Reguest();
         net.timeout(customTimeout || 5000);
-        console.log('[CDN] GET JSON:', url);
-        net["native"](url, function (data) {
+        net.silent(url, function (data) {
             call(data);
         }, function (a, c) {
-            console.warn('[CDN] JSON error:', url, a && a.status, c);
             if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
         }, false, { dataType: 'json' });
         return net;
     }
 
-    /** GET текст (HTML) через Lampa.Reguest */
+    /** GET текст (HTML) через Lampa.Reguest**/
     function getText(url, call, error, post_data, customTimeout) {
         var net = new Lampa.Reguest();
         net.timeout(customTimeout || 4500);
-        console.log('[CDN] ' + (post_data ? 'POST' : 'GET') + ' TEXT:', url);
-        net["native"](url, function (data) {
+        net.silent(url, function (data) {
             call(data);
         }, function (a, c) {
-            console.warn('[CDN] TEXT error:', url, a && a.status, c);
             if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
         }, post_data || false, { dataType: 'text' });
         return net;
     }
+
 
     // ------------------------------------------------------------------
     // API LordFilm/cdnvideohub
