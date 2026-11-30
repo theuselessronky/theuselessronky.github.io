@@ -73,6 +73,27 @@
         return Boolean(card.name || card.number_of_seasons || card.first_air_date);
     }
 
+    function isAnimeCard(card) {
+        if (!card) return false;
+        var hasAnimGenre = false;
+        if (Array.isArray(card.genre_ids) && card.genre_ids.indexOf(16) !== -1) hasAnimGenre = true;
+        if (Array.isArray(card.genres)) {
+            card.genres.forEach(function (g) {
+                var gName = (g && g.name || '').toLowerCase();
+                if (g && (g.id == 16 || gName.indexOf('аниме') !== -1 || gName.indexOf('anime') !== -1 || gName.indexOf('мультфильм') !== -1)) {
+                    hasAnimGenre = true;
+                }
+            });
+        }
+        var isJapanese = card.original_language === 'ja' ||
+            (Array.isArray(card.origin_country) && card.origin_country.indexOf('JP') !== -1) ||
+            (Array.isArray(card.production_countries) && card.production_countries.some(function (c) { return c && c.iso_3166_1 === 'JP'; }));
+
+        // Если в TMDB нет данных о жанрах/стране вообще — не блокируем, чтобы не сломать поиск
+        if (!card.genre_ids && !card.genres && !card.original_language && !card.origin_country) return true;
+        return hasAnimGenre && isJapanese;
+    }
+
     function fileHash() {
         var s = Array.prototype.join.call(arguments, ':');
         return Lampa.Utils.hash(s);
@@ -399,6 +420,8 @@
         var contextmenu_all = [];
         var forcedQuality = '';
         var idKey = '';
+        var videoToken = '';
+        var lastPlaylistUrl = '';
 
         var choice = {
             season: 0,
@@ -633,7 +656,9 @@
 
         function getStream(element, call, error) {
             if (element.stream) return call(element);
-            var net = getJson(videoUrl(element.vkId), function (data) {
+            var vUrl = videoUrl(element.vkId) + (videoToken ? '?vt=' + encodeURIComponent(videoToken) : '');
+
+            var net = getJson(vUrl, function (data) {
                 if (destroyed) return;
                 var qualities = sourcesToQuality(data && data.sources);
                 var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
@@ -644,27 +669,18 @@
                 call(element);
             }, function () {
                 if (destroyed) return;
-                // Если vkId из IMDB-плейлиста не отдался (403/ошибка) — переискиваем через зеркало (aggr=kp)
-                if (idKey && idKey.indexOf('imdb:') === 0 && !element._kpRetried) {
-                    element._kpRetried = true;
-                    var noImdbCard = Object.assign({}, object.movie, { imdb_id: '', source: '' });
-                    resolvePlaylist(noImdbCard, currentSource, function (target) {
-                        var net2 = getJson(target.url, function (plData) {
-                            if (destroyed) return;
-                            if (plData && plData.items && plData.items.length) {
-                                var matched = plData.items.filter(function (it) {
-                                    return (!element.season || (it.season || 1) == element.season) &&
-                                           (!element.episode || (it.episode || 1) == element.episode);
-                                })[0] || plData.items[0];
-                                if (matched && matched.vkId && matched.vkId !== element.vkId) {
-                                    element.vkId = matched.vkId;
-                                    return getStream(element, call, error);
-                                }
-                            }
-                            error();
-                        }, function () { error(); });
-                        networks.push(net2);
-                    }, function () { error(); }, networks);
+                // Если токен vt протух или вернул 403 — перезапрашиваем плейлист за свежим data.vt (как Da в video-player.umd.js)
+                if (lastPlaylistUrl && !element._vtRefreshed) {
+                    element._vtRefreshed = true;
+                    var netVt = getJson(lastPlaylistUrl, function (plData) {
+                        if (destroyed) return;
+                        if (plData && plData.vt && plData.vt !== videoToken) {
+                            videoToken = plData.vt;
+                            return getStream(element, call, error);
+                        }
+                        error();
+                    }, function () { error(); });
+                    networks.push(netVt);
                     return;
                 }
                 error();
@@ -895,18 +911,10 @@ function searchAnilibria(searchMovie) {
                     return loadAnilibriaRelease(exact[0].id, queries[qIdx]);
                 }
 
-                // 2. Показываем папки выбора частей/сезонов, если нашлись релевантные релизы (как в online_mod)
-                var relevant = exact.length > 1 ? exact : list.filter(function (c) {
-                    var r = norm(c.name && c.name.main);
-                    var e = norm(c.name && c.name.english);
-                    var a = norm(c.name && c.name.alternative);
-                    return want.some(function (w) {
-                        return w.length >= 4 && ((r && r.indexOf(w) !== -1) || (e && e.indexOf(w) !== -1) || (a && a.indexOf(w) !== -1));
-                    });
-                });
-
-                if (relevant.length) {
-                    return showAnilibriaSimilars(relevant, queries[qIdx]);
+                // 2. Как в anilibria2 (AniLibria.top) из online_mod: если есть несколько совпадений или поисковик вернул список релизов — выводим их папками на выбор
+                var toShow = exact.length > 1 ? exact : list;
+                if (toShow.length) {
+                    return showAnilibriaSimilars(toShow, queries[qIdx]);
                 }
 
                 tryLibriaQuery(qIdx + 1);
@@ -984,18 +992,25 @@ this.search = function () {
         }
     }
 
+    if ((currentSource === 'anilibria' || currentSource === 'anixart') && !object.clarification && !isAnimeCard(searchMovie)) {
+        return empty('Источник ' + sourceTitle(currentSource) + ' предназначен только для аниме.');
+    }
+
     if (currentSource === 'anilibria') {
         return searchAnilibria(searchMovie);
     }
 
     resolvePlaylist(searchMovie, currentSource, function (target) {
         idKey = target.idKey;
+        lastPlaylistUrl = target.url;
+        videoToken = '';
         var net = getJson(target.url, function (data) {
             if (destroyed) return;
             loading(false);
             if (!data || !(data.items instanceof Array) || !data.items.length) {
                 return empty('По запросу (' + (object.search || (object.movie && object.movie.title) || '') + ') в ' + sourceTitle(currentSource) + ' нет результатов.');
             }
+            videoToken = data.vt || '';
             buildExtract(data);
             append(filtred());
         }, function () {
