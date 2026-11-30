@@ -44,14 +44,35 @@
     }
 
     function getRezkaMirror() {
-        return cleanBaseUrl(Storage.get(KEY_REZKA_MIRROR, ''), 'https://' + 'kvk.zone');
+        return cleanBaseUrl(Storage.get(KEY_REZKA_MIRROR, ''), 'https://' + 'rezka.fi');
     }
 
     function filmixQueryParams(devId, token) {
         return '?user_dev_id=' + devId + '&user_dev_name=Xiaomi&user_dev_token=' + (token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&user_dev_vendor=Xiaomi&user_dev_os=14&user_dev_apk=2.2.0&app_lang=ru-rRU';
     }
     var KP_UNOFFICIAL_API = 'https://' + 'kinopoiskapiunofficial.' + 'tech';
-    var KP_UNOFFICIAL_KEY = '2a4a0808-81a3-40ae-b5d3-d1e5c278e6d7';
+    var KP_PROXY = 'https://' + 'cors.kp556.' + 'workers.dev/';
+    var KP_KEYS = [
+        '8c8e1a50-6322-4135-8875-5d40a5420d86',
+        '2a4a0808-81a3-40ae-b5d3-d1e5c278e6d7'
+    ];
+    var MOD_PROXY_1 = 'https://' + 'cors.nb557.' + 'workers.dev/';
+    var MOD_PROXY_2 = 'https://' + 'cors.fx666.' + 'workers.dev/';
+
+    function modProxyEnc2t(rawUrl, extraParams) {
+        var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+        if (isAndroid) return rawUrl;
+        var prox = new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2;
+        var posEnd = rawUrl.lastIndexOf('?');
+        var posStart = rawUrl.lastIndexOf('://');
+        if (posEnd === -1 || posEnd <= posStart) posEnd = rawUrl.length;
+        if (posStart === -1) posStart = -3;
+        var name = rawUrl.substring(posStart + 3, posEnd);
+        posStart = name.lastIndexOf('/');
+        name = posStart !== -1 ? name.substring(posStart + 1) : '';
+        name = name.replace(/\.(php|asp|aspx|jsp|jspx|cgi|pl|py|rb|env|ini|conf|config|htaccess|htpasswd|git|yml|yaml|sql)$/, '.txt');
+        return prox + 'enc2/' + encodeURIComponent(btoa((extraParams || '') + rawUrl)) + '/' + name + '?jacred.test';
+    }
 
     function getZetflixEmbed() {
         var base = cleanBaseUrl(Storage.get(KEY_MIRROR_ZETFLIX, ''), 'https://' + 'hidxlglk.' + 'deploy.cx');
@@ -406,7 +427,8 @@
             startSearch();
 
             function tryQuery(i) {
-                if (i >= attempts.length) return error && error(Lampa.Lang.translate('online_mod_query_start') + ' (' + (attempts || '') + ') ' + Lampa.Lang.translate('online_mod_query_end'));
+			var firstAttempt = attempts.length ? attempts[0] : '';
+			if (i >= attempts.length) return error && error(Lampa.Lang.translate('online_mod_query_start') + ' (' + firstAttempt + ') ' + Lampa.Lang.translate('online_mod_query_end'));
 
                 var net = getText(activeMirror + '/index.php?do=search', function (html) {
                     var links = extractPageLinks(html);
@@ -1329,29 +1351,40 @@ function searchZetflix(searchMovie) {
         return loadZetflixByKp(+searchMovie.kinopoisk_id);
     }
 
-    var kpNet = new Lampa.Reguest();
-    kpNet.timeout(8000);
-    var kpUrl = (!object.clarification && searchMovie.imdb_id)
-        ? (KP_UNOFFICIAL_API + '/api/v2.2/films?imdbId=' + encodeURIComponent(searchMovie.imdb_id))
-        : (KP_UNOFFICIAL_API + '/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(title));
+    var kpPath = (!object.clarification && searchMovie.imdb_id)
+        ? ('/api/v2.2/films?imdbId=' + encodeURIComponent(searchMovie.imdb_id))
+        : ('/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(title));
 
-    kpNet.silent(kpUrl, function (json) {
-        if (destroyed) return;
-        var list = (json && (json.items || json.films)) || [];
-        var z = 0;
-        var first = list[z];
-        var foundKp = first && (first.kinopoiskId || first.filmId);
-        if (foundKp) {
-            searchMovie.kinopoisk_id = foundKp;
-            return loadZetflixByKp(foundKp);
+    (function tryKpReq(kIdx, viaProx) {
+        if (kIdx >= KP_KEYS.length) {
+            if (!viaProx) return tryKpReq(0, true);
+            return empty('Не удалось получить Kinopoisk ID для Zetflix.');
         }
-        empty('Фильм не найден в базе Кинопоиска для Zetflix.');
-    }, function () {
-        if (!destroyed) empty('Не удалось получить Kinopoisk ID для Zetflix.');
-    }, false, {
-        headers: { 'X-API-KEY': KP_UNOFFICIAL_KEY }
-    });
-    networks.push(kpNet);
+        var kpNet = new Lampa.Reguest();
+        kpNet.timeout(8000);
+        var fullKpUrl = (viaProx ? KP_PROXY : '') + KP_UNOFFICIAL_API + kpPath;
+        kpNet.silent(fullKpUrl, function (json) {
+            if (destroyed) return;
+            var list = (json && (json.items || json.films)) || [];
+            var z = 0;
+            var first = list[z];
+            var foundKp = first && (first.kinopoiskId || first.filmId);
+            if (foundKp) {
+                searchMovie.kinopoisk_id = foundKp;
+                return loadZetflixByKp(foundKp);
+            }
+            if (!object.clarification && searchMovie.imdb_id && kpPath.indexOf('imdbId') !== -1) {
+                kpPath = '/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(title);
+                return tryKpReq(0, viaProx);
+            }
+            empty('Фильм не найден в базе Кинопоиска для Zetflix.');
+        }, function () {
+            if (!destroyed) tryKpReq(kIdx + 1, viaProx);
+        }, false, {
+            headers: { 'X-API-KEY': KP_KEYS[kIdx] }
+        });
+        networks.push(kpNet);
+    })(0, false);
 }
 
 var filmixState = {
@@ -1377,7 +1410,7 @@ function searchFilmix(searchMovie) {
         filmixState.checked = true;
         var netP = new Lampa.Reguest();
         netP.timeout(8000);
-        netP["native"](FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, token), function (found) {
+		netP["native"](fxUrl(FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, token)), function (found) {
             if (found && found.user_data) {
                 filmixState.maxQuality = 720;
                 if (found.user_data.is_pro) filmixState.maxQuality = 1080;
@@ -1388,10 +1421,13 @@ function searchFilmix(searchMovie) {
         networks.push(netP);
     }
 
+    var fxProxEnc = 'param/User-Agent=' + encodeURIComponent(FILMIX_UA) + '/';
+    function fxUrl(u) { return modProxyEnc2t(u, fxProxEnc); }
+
     function openPost(postId) {
         var netPost = new Lampa.Reguest();
         netPost.timeout(12000);
-        netPost["native"](FILMIX_APP_HOST + '/api/v2/post/' + postId + filmixQueryParams(filmixState.devId, token), function (found) {
+        netPost["native"](fxUrl(FILMIX_APP_HOST + '/api/v2/post/' + postId + filmixQueryParams(filmixState.devId, token)), function (found) {
             if (destroyed) return;
             loading(false);
             var pl = (found && found.player_links) || {};
@@ -1485,39 +1521,55 @@ function searchFilmix(searchMovie) {
         networks.push(netPost);
     }
 
+    function showFilmixResults(list) {
+        if (!list || !(list instanceof Array) || !list.length) {
+            return empty('По запросу (' + title + ') в Filmix нет результатов.');
+        }
+        var z = 0;
+        if (list.length === 1) return openPost(list[z].id);
+
+        reset();
+        buildFilter();
+        list.forEach(function (c) {
+            var folder = Lampa.Template.get('cdn_mod_folder', {
+                title: c.title || title,
+                quality: c.year ? String(c.year) : '----',
+                info: c.original_title ? ' / ' + c.original_title : ''
+            });
+            folder.on('hover:enter', function () {
+                _this.activity.loader(true);
+                reset();
+                openPost(c.id);
+            }).on('hover:focus', function (e) {
+                last = e.target;
+                scroll.update($(e.target), true);
+            });
+            scroll.append(folder);
+        });
+        loading(false);
+        _this.start(true);
+    }
+
     checkProfile(function () {
         var cleanQ = title.replace(/[\s.,:;’'`!?]+/g, ' ').trim();
-        var sUrl = FILMIX_APP_HOST + '/api/v2/search' + filmixQueryParams(filmixState.devId, token) + '&story=' + encodeURIComponent(cleanQ);
+        var sUrl = fxUrl(FILMIX_APP_HOST + '/api/v2/search' + filmixQueryParams(filmixState.devId, token) + '&story=' + encodeURIComponent(cleanQ));
         var netS = new Lampa.Reguest();
-        netS.timeout(12000);
+        netS.timeout(10000);
         netS["native"](sUrl, function (list) {
             if (destroyed) return;
-            if (!list || !(list instanceof Array) || !list.length) {
-                return empty('По запросу (' + title + ') в Filmix нет результатов.');
-            }
-            var z = 0;
-            if (list.length === 1) return openPost(list[z].id);
-
-            reset();
-            buildFilter();
-            list.forEach(function (c) {
-                var folder = Lampa.Template.get('cdn_mod_folder', {
-                    title: c.title || title,
-                    quality: c.year ? String(c.year) : '----',
-                    info: c.original_title ? ' / ' + c.original_title : ''
-                });
-                folder.on('hover:enter', function () {
-                    _this.activity.loader(true);
-                    reset();
-                    openPost(c.id);
-                }).on('hover:focus', function (e) {
-                    last = e.target;
-                    scroll.update($(e.target), true);
-                });
-                scroll.append(folder);
-            });
-            loading(false);
-            _this.start(true);
+            if (list && list instanceof Array && list.length) return showFilmixResults(list);
+            // Запасной поиск через сайт filmix.gg (как в online_mod)
+            var siteUrl = modProxyEnc2t(FILMIX_SITE_HOST + '/api/v2/suggestions?search_word=' + encodeURIComponent(cleanQ),
+                'param/Origin=' + encodeURIComponent(FILMIX_SITE_HOST) + '/param/Referer=' + encodeURIComponent(FILMIX_SITE_HOST + '/') + '/param/User-Agent=' + encodeURIComponent(BASE_UA) + '/');
+            var netSite = new Lampa.Reguest();
+            netSite.timeout(10000);
+            netSite["native"](siteUrl, function (json) {
+                if (destroyed) return;
+                showFilmixResults((json && json.posts) || []);
+            }, function () {
+                if (!destroyed) empty('API Filmix не ответил.');
+            }, false, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            networks.push(netSite);
         }, function () {
             if (!destroyed) empty('API Filmix не ответил.');
         }, false, { headers: headers });
@@ -1566,6 +1618,17 @@ function getRezkaHeaders() {
     } : {};
 }
 
+function rezkaReqUrl(rawUrl) {
+    var host = getRezkaMirror();
+    var cookie = String(Storage.get(KEY_REZKA_COOKIE, '') || '').trim();
+    if (cookie.indexOf('PHPSESSID=') === -1) cookie = 'PHPSESSID=' + randomId(26) + (cookie ? '; ' + cookie : '');
+    var enc = 'param/Origin=' + encodeURIComponent(host) + '/' +
+        'param/Referer=' + encodeURIComponent(host + '/') + '/' +
+        'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/' +
+        'param/Cookie=' + encodeURIComponent(cookie) + '/';
+    return modProxyEnc2t(rawUrl, enc);
+}
+
 function getRezkaStream(element, call, error) {
     if (element.stream) return call(element);
     var host = getRezkaMirror();
@@ -1585,7 +1648,7 @@ function getRezkaStream(element, call, error) {
 
     var net = new Lampa.Reguest();
     net.timeout(10000);
-net["native"](host + '/ajax/get_cdn_series/?t=' + Date.now(), function (json) {
+net["native"](rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), function (json) {
 if (destroyed) return;
 if (json && json.url) {
 var decoded = decodeRezkaStream(json.url);
@@ -1669,7 +1732,7 @@ function fetchRezkaVoiceEpisodes(call) {
     var post = 'id=' + encodeURIComponent(rezkaState.filmId) + '&translator_id=' + encodeURIComponent(vObj.id) + '&favs=' + encodeURIComponent(rezkaState.favs) + '&action=get_episodes';
     var net = new Lampa.Reguest();
     net.timeout(10000);
-    net["native"](host + '/ajax/get_cdn_series/?t=' + Date.now(), function (json) {
+	net["native"](rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), function (json) {
         if (destroyed) return;
         var sList = [], eList = [];
         if (json && json.seasons) {
@@ -1704,7 +1767,7 @@ function searchRezka(searchMovie) {
         if (pageUrl.indexOf('http') !== 0) pageUrl = host + (pageUrl.charAt(0) === '/' ? '' : '/') + pageUrl;
         var netP = new Lampa.Reguest();
         netP.timeout(10000);
-        netP["native"](pageUrl, function (str) {
+        netP["native"](rezkaReqUrl(pageUrl), function (str) {
             if (destroyed) return;
             loading(false);
             str = String(str || '').replace(/\n/g, '');
@@ -1776,7 +1839,7 @@ function searchRezka(searchMovie) {
 
     var netS = new Lampa.Reguest();
     netS.timeout(10000);
-    netS["native"](host + '/engine/ajax/search.php', function (str) {
+    netS["native"](rezkaReqUrl(host + '/engine/ajax/search.php'), function (str) {
         if (destroyed) return;
         str = String(str || '').replace(/\n/g, '');
         var links = str.match(/<li><a href=.*?<\/li>/g);
@@ -1959,11 +2022,27 @@ this.search = function () {
                         }
                         buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
                         append(filtred());
-                    } else if (a.stype == 'quality') {
-                        forcedQuality = b.key;
-                        buildFilter();
-                        closeFilter();
-                    }
+} else if (a.stype == 'quality') {
+    forcedQuality = b.key;
+    buildFilter();
+    closeFilter();
+    var rows = scroll.render().find('.selector.online');
+    if (rows.length && extract.items.length) {
+        var curItems = filtred();
+        curItems.forEach(function (it) {
+            var orig = extract.items.filter(function (m) { return m.vkId === it.vkId; })[0];
+            if (orig && orig._directQualities) {
+                var p = pickQuality(orig._directQualities, forcedQuality);
+                if (p) {
+                    orig._directStream = p.url;
+                    it.stream = p.url;
+                    it.qualitys = orig._directQualities;
+                }
+            }
+        });
+        append(curItems);
+    }
+}
                 } else if (type == 'sort') {
                     changeSource(a.source);
                 }
@@ -2058,24 +2137,31 @@ networks = null;
     function addButton(e) {
         var body = (e.object && e.object.activity && e.object.activity.render()) || e.body;
         if (!body || !body.length) return;
-        if (body.find('.lordfilm--button').length) return;
 
-        var btn = $(BUTTON_HTML);
-        btn.on('hover:enter', function () {
-            openLordFilm(e.data.movie);
-        });
+        function placeFirst() {
+            var btn = body.find('.lordfilm--button');
+            if (!btn.length) {
+                btn = $(BUTTON_HTML);
+                btn.on('hover:enter', function () {
+                    openLordFilm(e.data.movie);
+                });
+            }
 
-        // ставим кнопку CDN первой в списке кнопок карточки (и на Android, и в веб-версии)
-        var newBtns = body.find('.full-start-new__buttons');
-        var oldBtns = body.find('.full-start__buttons');
-        var container = body.find('.buttons--container');
-        if (newBtns.length) newBtns.prepend(btn);
-        else if (oldBtns.length) oldBtns.prepend(btn);
-        else if (container.length) container.prepend(btn);
-        else {
-            var firstBtn = body.find('.full-start__button').first();
-            if (firstBtn.length) firstBtn.before(btn);
+            var newBtns = body.find('.full-start-new__buttons');
+            var oldBtns = body.find('.full-start__buttons');
+            var container = body.find('.buttons--container');
+
+            if (newBtns.length) newBtns.prepend(btn);
+            else if (oldBtns.length) oldBtns.prepend(btn);
+            else if (container.length) container.prepend(btn);
+            else {
+                var firstBtn = body.find('.full-start__button').not('.lordfilm--button').first();
+                if (firstBtn.length) firstBtn.before(btn);
+            }
         }
+
+        placeFirst();
+        setTimeout(placeFirst, 50);
     }
 
     // ------------------------------------------------------------------
@@ -2111,13 +2197,14 @@ networks = null;
             component: 'lordfilm',
             param: {
                 name: KEY_MIRROR_ZETFLIX,
+                placeholder: 'Нажмите, чтобы ввести',
                 type: 'input',
                 values: '',
                 default: 'https://' + 'hidxlglk.' + 'deploy.cx'
             },
             field: {
                 name: 'Зеркало Zetflix',
-                description: 'Домен ретранслятора Zetflix (по умолчанию https://hidxlglk.deploy.cx)'
+                description: 'Домен ретранслятора Zetflix (по умолчанию https://deploy.cx)'
             }
         });
 
@@ -2125,6 +2212,7 @@ networks = null;
             component: 'lordfilm',
             param: {
                 name: KEY_MIRROR_ANIMEVOST,
+                placeholder: 'Нажмите, чтобы ввести',
                 type: 'input',
                 values: '',
                 default: 'https://' + 'api.animevost.org'
@@ -2139,6 +2227,7 @@ networks = null;
             component: 'lordfilm',
             param: {
                 name: KEY_MIRROR_ANILIBRIA,
+                placeholder: 'Нажмите, чтобы ввести',
                 type: 'input',
                 values: '',
                 default: 'https://' + 'api.anilibria.app'
@@ -2153,6 +2242,7 @@ networks = null;
             component: 'lordfilm',
             param: {
                 name: KEY_MIRROR_LORDFILM,
+                placeholder: 'Нажмите, чтобы ввести',
                 type: 'input',
                 values: '',
                 default: 'https://' + 'lordfilm-baza.info'
@@ -2167,6 +2257,7 @@ networks = null;
             component: 'lordfilm',
             param: {
                 name: KEY_MIRROR_SHIKIMORI,
+                placeholder: 'Нажмите, чтобы ввести',
                 type: 'input',
                 values: '',
                 default: 'https://' + 'shikimori.io'
@@ -2180,23 +2271,23 @@ networks = null;
         // --- Настройки HDrezka ---
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
-            param: { name: KEY_REZKA_MIRROR, type: 'input', values: '', default: 'https://' + 'kvk.zone' },
-            field: { name: 'Зеркало HDrezka', description: 'Рабочее зеркало HDrezka (по умолчанию https://kvk.zone)' }
+            param: { name: KEY_REZKA_MIRROR, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: 'https://' + 'rezka.fi' },
+            field: { name: 'Зеркало HDrezka', description: 'Рабочее зеркало HDrezka (по умолчанию https://rezka.fi)' }
         });
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
-            param: { name: KEY_REZKA_NAME, type: 'input', values: '', default: '' },
+            param: { name: KEY_REZKA_NAME, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: '' },
             field: { name: 'Логин или email для HDrezka' }
         });
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
-            param: { name: KEY_REZKA_PASS, type: 'input', values: '', default: '' },
+            param: { name: KEY_REZKA_PASS, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: '' },
             field: { name: 'Пароль для HDrezka' }
         });
         var rezkaCookieParam = {};
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
-            param: { name: KEY_REZKA_COOKIE, type: 'input', values: '', default: '' },
+            param: { name: KEY_REZKA_COOKIE, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: '' },
             field: { name: 'Куки для HDrezka', description: 'Заполняются автоматически кнопкой ниже или вручную' },
             onRender: function (item) { rezkaCookieParam = item; }
         });
@@ -2216,7 +2307,8 @@ networks = null;
                     '&login_password=' + encodeURIComponent(Storage.get(KEY_REZKA_PASS, '')) + '&login_not_save=0';
                 var net = new Lampa.Reguest();
                 net.timeout(8000);
-                net["native"](host + '/ajax/login/', function (res) {
+                var loginEnc = 'param/Origin=' + encodeURIComponent(host) + '/param/Referer=' + encodeURIComponent(host + '/') + '/param/User-Agent=' + encodeURIComponent(BASE_UA) + '/';
+				net["native"](modProxyEnc2t(host + '/ajax/login/', loginEnc), function (res) {
                     var body = res && res.body ? res.body : res;
                     if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
                     if (!body || !body.success) {
@@ -2248,7 +2340,7 @@ networks = null;
         var filmixTokenParam = {};
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
-            param: { name: KEY_FILMIX_TOKEN, type: 'input', values: '', default: '' },
+            param: { name: KEY_FILMIX_TOKEN, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: '' },
             field: { name: 'Токен от Filmix', description: 'Сохраняется автоматически при привязке устройства ниже' },
             onRender: function (item) { filmixTokenParam = item; }
         });
@@ -2279,18 +2371,19 @@ networks = null;
                     }
                 });
 
-                var net = new Lampa.Reguest();
-                net.timeout(10000);
-                net["native"](FILMIX_APP_HOST + '/api/v2/token_request' + filmixQueryParams(filmixState.devId, ''), function (found) {
-                    if (found && found.status == 'ok') {
-                        userToken = found.code;
-                        userCode = found.user_code;
-                        modal.find('.selector').text(userCode);
+				var fxDevEnc = 'param/User-Agent=' + encodeURIComponent(FILMIX_UA) + '/';
+					var net = new Lampa.Reguest();
+					net.timeout(10000);
+					net["native"](modProxyEnc2t(FILMIX_APP_HOST + '/api/v2/token_request' + filmixQueryParams(filmixState.devId, ''), fxDevEnc), function (found) {
+						if (found && found.status == 'ok') {
+						userToken = found.code;
+						userCode = found.user_code;
+						modal.find('.selector').text(userCode);
 
-                        filmixPingTimer = setInterval(function () {
-                            var netCheck = new Lampa.Reguest();
-                            netCheck.timeout(8000);
-                            netCheck["native"](FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, userToken), function (prof) {
+					filmixPingTimer = setInterval(function () {
+							var netCheck = new Lampa.Reguest();
+							netCheck.timeout(8000);
+							netCheck["native"](modProxyEnc2t(FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, userToken), fxDevEnc), function (prof) {
                                 if (prof && prof.user_data && prof.user_data.login) {
                                     clearInterval(filmixPingTimer);
                                     Storage.set(KEY_FILMIX_TOKEN, userToken);
