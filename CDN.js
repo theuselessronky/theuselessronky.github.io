@@ -603,8 +603,32 @@
                 element.stream = pick.url;
                 element.qualitys = qualities;
                 call(element);
-            }, function () {
-                if (!destroyed) error();
+            }, function (errStr) {
+                if (destroyed) return;
+                // Если vkId из IMDB-плейлиста отдал 403 — пробуем переискать тайтл через зеркало (aggr=kp)
+                if (errStr && errStr.indexOf('403') !== -1 && idKey && idKey.indexOf('imdb:') === 0 && !element._kpRetried) {
+                    element._kpRetried = true;
+                    var noImdbCard = Object.assign({}, object.movie, { imdb_id: '', source: '' });
+                    resolvePlaylist(noImdbCard, currentSource, function (target) {
+                        var net2 = getJson(target.url, function (plData) {
+                            if (destroyed) return;
+                            if (plData && plData.items && plData.items.length) {
+                                var matched = plData.items.filter(function (it) {
+                                    return (!element.season || (it.season || 1) == element.season) &&
+                                           (!element.episode || (it.episode || 1) == element.episode);
+                                })[0] || plData.items[0];
+                                if (matched && matched.vkId && matched.vkId !== element.vkId) {
+                                    element.vkId = matched.vkId;
+                                    return getStream(element, call, error);
+                                }
+                            }
+                            error();
+                        }, function () { error(); });
+                        networks.push(net2);
+                    }, function () { error(); }, networks);
+                    return;
+                }
+                error();
             });
             networks.push(net);
         }
@@ -684,9 +708,6 @@ Noty.show(Lampa.Lang.translate('online_mod_nolink') || 'Не удалось по
 last = e.target;
 scroll.update($(e.target), true);
 });
-scroll.append(item);
-});
-
 scroll.append(item);
 });
 _this.start(true);
