@@ -715,55 +715,66 @@ networks.push(net);
 if (!destroyed) empty(sourceTitle(currentSource) + ': ' + (err || 'не найдено'));
 }, networks);
 };
-this.create = function () {
-this.activity.loader(true);
-filter.onSearch = function (value) {
-Lampa.Activity.replace({
-search: value,
-search_date: '',
-clarification: true
-});
-};
-filter.onBack = function () {
-_this.start();
-};
-filter.onSelect = function (type, a, b) {
-if (type === 'filter') {
-if (a.reset) {
-choice = { season: 0, voice: 0, voice_name: '' };
-forcedQuality = '';
-if (extract.items.length) {
-buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
-append(filtred());
-}
-closeFilter();
-} else if (a.stype === 'source') {
-changeSource(SOURCES[b.index].name);
-} else if (a.stype === 'voice') {
-choice.voice = b.index;
-choice.voice_name = extract.voices[b.index];
-closeFilter();
-append(filtred());
-} else if (a.stype === 'season') {
-choice.season = b.index;
-buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
-closeFilter();
-append(filtred());
-} else if (a.stype === 'quality') {
-forcedQuality = b.key;
-buildFilter();
-closeFilter();
-}
-} else if (type === 'sort') {
-changeSource(a.source);
-}
-};
-filter.render().find('.filter--sort span').text(Lampa.Lang.translate('online_mod_balanser') || 'Источник');
-files.appendHead(filter.render());
-files.appendFiles(scroll.render());
-this.search();
-return this.render();
-};
+        this.create = function () {
+            console.warn('=== [CDN PLUGIN] COMPONENT CREATE START ===');
+            try {
+                if (this.activity && this.activity.loader) this.activity.loader(true);
+
+                filter.onSearch = function (value) {
+                    Lampa.Activity.replace({
+                        search: value,
+                        search_date: '',
+                        clarification: true
+                    });
+                };
+                filter.onBack = function () {
+                    _this.start();
+                };
+                filter.onSelect = function (type, a, b) {
+                    if (type === 'filter') {
+                        if (a.reset) {
+                            choice = { season: 0, voice: 0, voice_name: '' };
+                            forcedQuality = '';
+                            if (extract.items.length) {
+                                buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
+                                append(filtred());
+                            }
+                            closeFilter();
+                        } else if (a.stype === 'source') {
+                            changeSource(SOURCES[b.index].name);
+                        } else if (a.stype === 'voice') {
+                            choice.voice = b.index;
+                            choice.voice_name = extract.voices[b.index];
+                            closeFilter();
+                            append(filtred());
+                        } else if (a.stype === 'season') {
+                            choice.season = b.index;
+                            buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
+                            closeFilter();
+                            append(filtred());
+                        } else if (a.stype === 'quality') {
+                            forcedQuality = b.key;
+                            buildFilter();
+                            closeFilter();
+                        }
+                    } else if (type === 'sort') {
+                        changeSource(a.source);
+                    }
+                };
+
+                filter.render().find('.filter--sort span').text(Lampa.Lang.translate('online_mod_balanser') || 'Источник');
+                files.appendHead(filter.render());
+                files.appendFiles(scroll.render());
+
+                setTimeout(function () {
+                    if (!destroyed) _this.search();
+                }, 50);
+            } catch (e) {
+                console.error('=== [CDN PLUGIN] CREATE ERROR ===', e);
+            }
+            return this.render();
+        };
+
         this.start = function (first_select) {
             if (first_select || !last) {
                 var last_views = scroll.render().find('.selector.online').find('.torrent-item__viewed').parent().last();
@@ -826,11 +837,10 @@ networks = null;
     function openLordFilm(movie) {
         console.warn('=== [CDN PLUGIN] НАЖАТА КНОПКА CDN ===', movie && (movie.title || movie.name));
         var title = movie.title || movie.name || '';
-        Lampa.Component.add('lordfilm_online', component);
         Lampa.Activity.push({
             url: '',
             title: 'CDN',
-            component: 'lordfilm_online',
+            component: 'cdn_online',
             movie: movie,
             search: title,
             search_one: title,
@@ -906,14 +916,14 @@ networks = null;
     // ------------------------------------------------------------------
 
      function init() {
-        Lampa.Component.add('lordfilm_online', component);
+        Lampa.Component.add('cdn_online', component);
         try {
             Lampa.Manifest.plugins = {
                 type: 'video',
                 version: '1.1.0',
                 name: 'CDN',
                 description: 'Кино и аниме CDN',
-                component: 'lordfilm_online'
+                component: 'cdn_online'
             };
         } catch (e) { }
         registerSettings();
