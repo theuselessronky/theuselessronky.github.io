@@ -59,13 +59,15 @@
         return Lampa.Utils.hash(s);
     }
 
-    /** GET JSON через Lampa.Reguest */
+    /** GET JSON через Lampa.Reguest (native как в online_mod) */
     function getJson(url, call, error) {
         var net = new Lampa.Reguest();
-        net.timeout(20000);
-        net.silent(url, function (data) {
+        net.timeout(15000);
+        console.log('[CDN] GET JSON:', url);
+        net["native"](url, function (data) {
             call(data);
         }, function (a, c) {
+            console.warn('[CDN] JSON error:', url, a && a.status, c);
             if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
         }, false, { dataType: 'json' });
         return net;
@@ -74,10 +76,12 @@
     /** GET текст (HTML) через Lampa.Reguest */
     function getText(url, call, error, post_data) {
         var net = new Lampa.Reguest();
-        net.timeout(20000);
-        net.silent(url, function (data) {
+        net.timeout(15000);
+        console.log('[CDN] ' + (post_data ? 'POST' : 'GET') + ' TEXT:', url);
+        net["native"](url, function (data) {
             call(data);
         }, function (a, c) {
+            console.warn('[CDN] TEXT error:', url, a && a.status, c);
             if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
         }, post_data || false, { dataType: 'text' });
         return net;
@@ -755,13 +759,13 @@ files.appendFiles(scroll.render());
 this.search();
 return this.render();
 };
-this.start = function (first_select) {
-if (Lampa.Activity.active().activity !== this.activity) return;
-if (first_select) {
-var last_views = scroll.render().find('.selector.online').find('.torrent-item__viewed').parent().last();
-if (object.movie && object.movie.number_of_seasons && last_views.length) last = last_views.eq(0)[0];
-else last = scroll.render().find('.selector').eq(0)[0];
-}
+        this.start = function (first_select) {
+            if (first_select || !last) {
+                var last_views = scroll.render().find('.selector.online').find('.torrent-item__viewed').parent().last();
+                if (object.movie && object.movie.number_of_seasons && last_views.length) last = last_views.eq(0)[0];
+                else last = scroll.render().find('.selector').eq(0)[0] || filter.render().find('.selector').eq(0)[0];
+            }
+			
 if (object.movie) Lampa.Background.immediately(Lampa.Utils.cardImgBackground(object.movie));
 Lampa.Controller.add('content', {
 toggle: function () {
@@ -895,8 +899,17 @@ networks = null;
     // Запуск
     // ------------------------------------------------------------------
 
-    function init() {
+     function init() {
         Lampa.Component.add('lordfilm_online', component);
+        try {
+            Lampa.Manifest.plugins = {
+                type: 'video',
+                version: '1.1.0',
+                name: 'CDN',
+                description: 'Кино и аниме CDN',
+                component: 'lordfilm_online'
+            };
+        } catch (e) { }
         registerSettings();
 
         Lampa.Listener.follow('full', function (e) {
