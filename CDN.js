@@ -154,8 +154,11 @@
     function sourcesToQuality(src) {
         var q = {};
         if (!src) return q;
-        if (src.mpegHighUrl) q['4K'] = src.mpegHighUrl;
+        if (src.mpeg2kUrl) q['4K'] = src.mpeg2kUrl;
+        else if (src.mpeg4kUrl) q['4K'] = src.mpeg4kUrl;
+        if (src.mpegQhdUrl) q['1440p'] = src.mpegQhdUrl;
         if (src.mpegFullHdUrl) q['1080p'] = src.mpegFullHdUrl;
+        if (src.mpegHighUrl) q['720p'] = src.mpegHighUrl;
         if (src.mpegMediumUrl) q['480p'] = src.mpegMediumUrl;
         if (src.mpegLowUrl) q['360p'] = src.mpegLowUrl;
         if (src.mpegLowestUrl) q['240p'] = src.mpegLowestUrl;
@@ -278,15 +281,65 @@
 
         function mirrorFallback() {
             var attempts = [];
-            if (card.title) attempts.push(card.title);
-            if (card.name && norm(card.name) != norm(card.title)) attempts.push(card.name);
-            if (card.original_title) attempts.push(card.original_title);
-            if (card.original_name && norm(card.original_name) != norm(card.original_title)) attempts.push(card.original_name);
-            if (!attempts.length) return error && error('нет названия для поиска');
+            var want = [];
 
-            var want = [norm(card.title), norm(card.name), norm(card.original_title), norm(card.original_name)].filter(Boolean);
+            function pushTitle(t) {
+                if (!t || typeof t !== 'string') return;
+                var clean = t.trim();
+                var n = norm(clean);
+                if (!n) return;
+                if (want.indexOf(n) === -1) want.push(n);
+                if (!attempts.some(function (a) { return norm(a) === n; })) {
+                    attempts.push(clean);
+                }
+            }
 
-            (function tryQuery(i) {
+            pushTitle(card.title);
+            pushTitle(card.name);
+            pushTitle(card.original_title);
+            pushTitle(card.original_name);
+
+            if (card.alternative_titles && card.alternative_titles.results) {
+                card.alternative_titles.results.forEach(function (t) {
+                    if (t && (t.iso_3166_1 === 'RU' || t.iso_3166_1 === 'US' || t.iso_3166_1 === 'JP' || t.iso_3166_1 === 'GB')) {
+                        pushTitle(t.title);
+                    }
+                });
+            }
+
+            function startSearch() {
+                if (!attempts.length) return error && error('нет названия для поиска');
+                tryQuery(0);
+            }
+
+            // Если это карточка TMDB и ещё не загружены альтернативные/английские названия — подтягиваем из TMDB
+            if (card.id && (card.source === 'tmdb' || card.source === 'cub') && typeof Lampa.TMDB !== 'undefined' && Lampa.TMDB.api) {
+                var tmdbType = isSerialCard(card) ? 'tv' : 'movie';
+                var tmdbUrl = Lampa.TMDB.api(tmdbType + '/' + card.id + '?api_key=4ef0d7355d9ffb5151e987764708ce96&language=en-US&append_to_response=alternative_titles');
+                var netTmdb = getJson(tmdbUrl, function (meta) {
+                    if (meta) {
+                        pushTitle(meta.title);
+                        pushTitle(meta.name);
+                        pushTitle(meta.original_title);
+                        pushTitle(meta.original_name);
+                        var alt = (meta.alternative_titles && (meta.alternative_titles.titles || meta.alternative_titles.results)) || [];
+                        alt.forEach(function (t) {
+                            if (t && (t.iso_3166_1 === 'RU' || t.iso_3166_1 === 'US' || t.iso_3166_1 === 'JP')) {
+                                pushTitle(t.title);
+                            }
+                        });
+                    }
+                    startSearch();
+                }, function () {
+                    startSearch();
+                });
+                if (networks) networks.push(netTmdb);
+                return;
+            }
+
+            startSearch();
+
+            function tryQuery(i) {
                 if (i >= attempts.length) return error && error('не найдено на ' + activeMirror);
                 var net = getText(activeMirror + '/index.php?do=search', function (html) {
                     var links = extractPageLinks(html);
@@ -302,7 +355,7 @@
                     tryQuery(i + 1);
                 }, 'do=search&subaction=search&story=' + encodeURIComponent(attempts[i]));
                 if (networks) networks.push(net);
-            })(0);
+            }
 
             function extractPageLinks(html) {
                 var out = [], re = /href="((?:https?:\/\/[^"]+)?\/\d+-[^"#?]+\.html)"/gi, m;
@@ -396,12 +449,18 @@
             scroll.reset();
         }
 
+        function setLoader(status) {
+            try {
+                if (self.activity && self.activity.loader) self.activity.loader(status);
+            } catch (e) { }
+        }
+
         function showEmpty(msg) {
             resetView();
             var empty = Lampa.Template.get('list_empty');
             if (msg) empty.find('.empty__descr').text(msg);
             scroll.append(empty);
-            self.activity.loader(false);
+            setLoader(false);
             Lampa.Controller.toggle('content');
         }
 
@@ -535,12 +594,12 @@
         function playEntry(entry, allEntries) {
             if (entry.loading) return;
             entry.loading = true;
-            self.activity.loader(true);
+            setLoader(true);
 
             var net = getJson(videoUrl(entry.vkId), function (data) {
                 entry.loading = false;
                 if (destroyed) return;
-                self.activity.loader(false);
+                setLoader(false);
 
                 var qualities = sourcesToQuality(data && data.sources);
                 var pick = pickQuality(qualities, Storage.get(KEY_QUALITY, 'auto'));
@@ -596,9 +655,10 @@
             }, function () {
                 entry.loading = false;
                 if (destroyed) return;
-                self.activity.loader(false);
+                setLoader(false);
                 Noty.show(sourceTitle(currentSource) + ': не удалось получить поток');
             });
+
 networks.push(net);
 }
 function renderList() {
@@ -643,99 +703,129 @@ choice = { season: 0, voice: 0, voice_name: '' };
 closeFilter();
 run();
 }
-function run() {
-self.activity.loader(true);
-resetView();
-extract = { isSerial: false, titleName: '', items: [], seasons: [], voices: [] };
-updateFilterUI();
-resolvePlaylist(object.movie, currentSource, function (target) {
-idKey = target.idKey;
-var net = getJson(target.url, function (data) {
-if (destroyed) return;
-self.activity.loader(false);
-if (!data || !(data.items instanceof Array) || !data.items.length) {
-return showEmpty('На ' + sourceTitle(currentSource) + ' ничего не найдено.');
-}
-buildExtract(data);
-renderList();
-}, function () {
-if (destroyed) return;
-showEmpty('API ' + sourceTitle(currentSource) + ' не ответил.');
-});
-networks.push(net);
-}, function (err) {
-if (destroyed) return;
-showEmpty(sourceTitle(currentSource) + ': ' + (err || 'не найдено'));
-}, networks);
-}
-this.create = function () {
-filter.onSearch = function (value) {
-Lampa.Activity.replace({ search: value, clarification: true });
-};
-filter.onBack = function () { self.start(); };
-filter.onSelect = function (type, a, b) {
-if (type === 'filter') {
-if (a.reset) {
-choice = { season: 0, voice: 0, voice_name: '' };
-if (extract.items.length) {
-buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
-renderList();
-}
-closeFilter();
-} else if (a.stype === 'source') {
-changeSource(SOURCES[b.index].name);
-} else if (a.stype === 'voice') {
-choice.voice = b.index;
-choice.voice_name = extract.voices[b.index];
-closeFilter();
-renderList();
-} else if (a.stype === 'season') {
-choice.season = b.index;
-buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
-closeFilter();
-renderList();
-}
-} else if (type === 'sort') {
-changeSource(a.source);
-}
-};
-filter.render().find('.filter--sort span').text('Источник');
-explorer.appendHead(filter.render());
-explorer.appendFiles(scroll.render());
-this.initialize();
-return this.render();
-};
-this.initialize = function () {
-if (!initialized) {
-initialized = true;
-run();
-}
-return this.render();
-};
-this.start = function () {
-if (!initialized) this.initialize();
-Lampa.Controller.add('content', {
-toggle: function () {
-Lampa.Controller.collectionSet(scroll.render(), explorer.render());
-Lampa.Controller.collectionFocus(last || false, scroll.render());
-},
-up: function () {
-if (navigator_can('up')) navigator_move('up');
-else Lampa.Controller.toggle('head');
-},
-down: function () { navigator_move('down'); },
-right: function () {
-if (navigator_can('right')) navigator_move('right');
-else filter.show(Lampa.Lang.translate('title_filter') || 'Фильтр', 'filter');
-},
-left: function () {
-if (navigator_can('left')) navigator_move('left');
-else Lampa.Controller.toggle('menu');
-},
-back: this.back
-});
-Lampa.Controller.toggle('content');
-};
+        function run() {
+            setLoader(true);
+            resetView();
+            extract = { isSerial: false, titleName: '', items: [], seasons: [], voices: [] };
+            updateFilterUI();
+
+            var searchMovie = object.clarification
+                ? Object.assign({}, object.movie, {
+                    title: object.search,
+                    name: object.search,
+                    original_title: '',
+                    original_name: '',
+                    imdb_id: '',
+                    alternative_titles: null
+                })
+                : object.movie;
+
+            resolvePlaylist(searchMovie, currentSource, function (target) {
+                idKey = target.idKey;
+                var net = getJson(target.url, function (data) {
+                    if (destroyed) return;
+                    setLoader(false);
+                    if (!data || !(data.items instanceof Array) || !data.items.length) {
+                        return showEmpty('На ' + sourceTitle(currentSource) + ' ничего не найдено.');
+                    }
+                    buildExtract(data);
+                    renderList();
+                }, function () {
+                    if (destroyed) return;
+                    showEmpty('API ' + sourceTitle(currentSource) + ' не ответил.');
+                });
+                networks.push(net);
+            }, function (err) {
+                if (destroyed) return;
+                showEmpty(sourceTitle(currentSource) + ': ' + (err || 'не найдено'));
+            }, networks);
+        }
+
+        this.create = function () {
+            filter.onSearch = function (value) {
+                Lampa.Activity.replace({
+                    url: '',
+                    title: 'LordFilm',
+                    component: 'lordfilm_online',
+                    movie: object.movie,
+                    search: value,
+                    search_one: value,
+                    search_two: value,
+                    clarification: true,
+                    page: 1
+                });
+            };
+
+            filter.onBack = function () { self.start(); };
+            filter.onSelect = function (type, a, b) {
+                if (type === 'filter') {
+                    if (a.reset) {
+                        choice = { season: 0, voice: 0, voice_name: '' };
+                        if (extract.items.length) {
+                            buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
+                            renderList();
+                        }
+                        closeFilter();
+                    } else if (a.stype === 'source') {
+                        changeSource(SOURCES[b.index].name);
+                    } else if (a.stype === 'voice') {
+                        choice.voice = b.index;
+                        choice.voice_name = extract.voices[b.index];
+                        closeFilter();
+                        renderList();
+                    } else if (a.stype === 'season') {
+                        choice.season = b.index;
+                        buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
+                        closeFilter();
+                        renderList();
+                    }
+                } else if (type === 'sort') {
+                    changeSource(a.source);
+                }
+            };
+
+            updateFilterUI();
+            if (filter.render().find('.filter--sort span').length) {
+                filter.render().find('.filter--sort span').text(Lampa.Lang.translate('online_mod_balanser') || 'Источник');
+            }
+            explorer.appendHead(filter.render());
+            explorer.appendFiles(scroll.render());
+
+            return this.render();
+        };
+
+        this.start = function () {
+            if (Lampa.Activity.active().activity !== this.activity) return;
+
+            if (!initialized) {
+                initialized = true;
+                run();
+            }
+
+            Lampa.Background.immediately(Lampa.Utils.cardImgBackground(object.movie));
+            Lampa.Controller.add('content', {
+                toggle: function () {
+                    Lampa.Controller.collectionSet(scroll.render(), explorer.render());
+                    Lampa.Controller.collectionFocus(last || false, scroll.render());
+                },
+                up: function () {
+                    if (navigator_can('up')) navigator_move('up');
+                    else Lampa.Controller.toggle('head');
+                },
+                down: function () { navigator_move('down'); },
+                right: function () {
+                    if (navigator_can('right')) navigator_move('right');
+                    else filter.show(Lampa.Lang.translate('title_filter') || 'Фильтр', 'filter');
+                },
+                left: function () {
+                    if (navigator_can('left')) navigator_move('left');
+                    else Lampa.Controller.toggle('menu');
+                },
+                back: this.back
+            });
+            Lampa.Controller.toggle('content');
+        };
+		
 function navigator_can(dir) {
 try { return typeof Navigator !== 'undefined' && Navigator.canmove(dir); } catch (e) { return false; }
 }
