@@ -71,6 +71,7 @@
         posStart = name.lastIndexOf('/');
         name = posStart !== -1 ? name.substring(posStart + 1) : '';
         name = name.replace(/\.(php|asp|aspx|jsp|jspx|cgi|pl|py|rb|env|ini|conf|config|htaccess|htpasswd|git|yml|yaml|sql)$/, '.txt');
+        if (!name) name = 'page.html';
         return prox + 'enc2/' + encodeURIComponent(btoa((extraParams || '') + rawUrl)) + '/' + name + '?jacred.test';
     }
 
@@ -1248,7 +1249,7 @@ function searchCollaps(searchMovie) {
 
         var baseHost = hosts[hIdx];
         var rawUrl = baseHost + '/embed/' + paths[pIdx];
-        var proxEnc = 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/param/Referer=' + encodeURIComponent('https://google.com') + '/';
+        var proxEnc = 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/ip/';
         var reqUrl = modProxyEnc2t(rawUrl, proxEnc);
         var headers = isAndroid ? { 'User-Agent': BASE_UA, 'Origin': baseHost, 'Referer': baseHost + '/' } : {};
 
@@ -1347,39 +1348,44 @@ function searchCollaps(searchMovie) {
     }
 
     if (kpId) {
-        var pathsWithKp = ['kp/' + encodeURIComponent(kpId)];
-        if (imdb) pathsWithKp.push('imdb/' + encodeURIComponent(imdb));
-        return tryEmbed(pathsWithKp, 0, 0);
+        return tryEmbed(['kp/' + encodeURIComponent(kpId)], 0, 0);
     }
 
-    var kpNet = new Lampa.Reguest();
-    kpNet.timeout(8000);
-    var z = 0;
-    var kpQueryUrl = imdb
-        ? (KP_PROXY + KP_UNOFFICIAL_API + '/api/v2.2/films?imdbId=' + encodeURIComponent(imdb))
-        : (KP_PROXY + KP_UNOFFICIAL_API + '/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(title));
+    // Ищем KP ID через Kinopoisk Unofficial API (сначала по imdbId, затем по названию, перебирая ключи и прокси)
+    var kpEndpoints = [];
+    if (imdb) kpEndpoints.push('/api/v2.2/films?imdbId=' + encodeURIComponent(imdb));
+    if (title) kpEndpoints.push('/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(title));
 
-    kpNet.silent(kpQueryUrl, function (json) {
-        if (destroyed) return;
-        var list = (json && (json.items || json.films)) || [];
-        var first = list[z];
-        var foundKp = first && (first.kinopoiskId || first.filmId);
-        var paths = [];
-        if (foundKp) {
-            searchMovie.kinopoisk_id = foundKp;
-            paths.push('kp/' + encodeURIComponent(foundKp));
+    (function findKp(epIdx, keyIdx, useProx) {
+        if (epIdx >= kpEndpoints.length) {
+            return empty('Не удалось определить Kinopoisk ID для Collaps.');
         }
-        if (imdb) paths.push('imdb/' + encodeURIComponent(imdb));
-        if (paths.length) return tryEmbed(paths, 0, 0);
-        empty('По запросу (' + title + ') в Collaps нет результатов.');
-    }, function () {
-        if (destroyed) return;
-        if (imdb) return tryEmbed(['imdb/' + encodeURIComponent(imdb)], 0, 0);
-        empty('Не удалось определить ID для Collaps.');
-    }, false, {
-        headers: { 'X-API-KEY': KP_KEYS[z] }
-    });
-    networks.push(kpNet);
+        if (keyIdx >= KP_KEYS.length) {
+            if (!useProx) return findKp(epIdx, 0, true);
+            return findKp(epIdx + 1, 0, false);
+        }
+
+        var kpUrl = (useProx ? KP_PROXY : '') + KP_UNOFFICIAL_API + kpEndpoints[epIdx];
+        var kpNet = new Lampa.Reguest();
+        kpNet.timeout(7000);
+        kpNet.silent(kpUrl, function (json) {
+            if (destroyed) return;
+            var list = (json && (json.items || json.films)) || [];
+            var z = 0;
+            var first = list[z];
+            var foundKp = first && (first.kinopoiskId || first.filmId);
+            if (foundKp) {
+                searchMovie.kinopoisk_id = foundKp;
+                return tryEmbed(['kp/' + encodeURIComponent(foundKp)], 0, 0);
+            }
+            findKp(epIdx + 1, 0, false);
+        }, function () {
+            if (!destroyed) findKp(epIdx, keyIdx + 1, useProx);
+        }, false, {
+            headers: { 'X-API-KEY': KP_KEYS[keyIdx] }
+        });
+        networks.push(kpNet);
+    })(0, 0, false);
 }
 
 var filmixState = {
@@ -1444,8 +1450,9 @@ function searchFilmix(searchMovie) {
                             var z = 0;
                             if (!quals.length) continue;
                             var qMap = {};
-                            quals.forEach(function (q) { qMap[q + 'p'] = epFile.link.replace(/%s(\.mp4)/i, q + '$1'); });
-                            var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+                            var cleanEpLink = String(epFile.link || '').replace(/^http:\/\//i, 'https://');
+                            quals.forEach(function (q) { qMap[q + 'p'] = cleanEpLink.replace(/%s(\.mp4)/i, q + '$1'); });
+							var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
                             var pick = pickQuality(qMap, pref);
                             var sNum = parseInt(sKey, 10) || sIdx;
                             var eNum = parseInt(eKey, 10) || eIdx;
@@ -1472,7 +1479,8 @@ function searchFilmix(searchMovie) {
                     if (!qList.length) continue;
                     var templateUrl = rawLink.replace(/\[[\d,]*\](\.mp4)/i, '%s$1');
                     var qMapM = {};
-                    qList.forEach(function (q) { qMapM[q + 'p'] = templateUrl.replace(/%s(\.mp4)/i, q + '$1'); });
+                    var cleanTplUrl = String(templateUrl || '').replace(/^http:\/\//i, 'https://');
+                    qList.forEach(function (q) { qMapM[q + 'p'] = cleanTplUrl.replace(/%s(\.mp4)/i, q + '$1'); });
                     var prefM = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
                     var pickM = pickQuality(qMapM, prefM);
 
@@ -1651,8 +1659,9 @@ var parsed = parseZetflixPlaylistStr(decoded);
 var qMap = {};
 var z = 0;
 parsed.forEach(function (p) {
-var hlsLinks = p.links.filter(function (u) { return /.m3u8$/i.test(u); });
-qMap[p.label] = hlsLinks.length ? hlsLinks[z] : p.links[z];
+var hlsLinks = p.links.filter(function (u) { return /\.m3u8$/i.test(u); });
+var chosen = hlsLinks.length ? hlsLinks[z] : p.links[z];
+qMap[p.label] = String(chosen || '').replace(/^http:\/\//i, 'https://');
 });
 var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
 var pick = pickQuality(qMap, pref);
@@ -1832,62 +1841,71 @@ function searchRezka(searchMovie) {
         networks.push(netP);
     }
 
-    var searchUrl = host + '/search/?do=search&subaction=search&q=' + encodeURIComponent(title);
-    var netS = new Lampa.Reguest();
-    netS.timeout(10000);
-    netS["native"](rezkaReqUrl(searchUrl), function (str) {
-        if (destroyed) return;
-        var doc = $('<div>' + String(str || '') + '</div>');
-        var cards = doc.find('.b-content__inline_item');
-        if (!cards.length) {
-            return empty('По запросу (' + title + ') в HDrezka нет результатов.');
-        }
-
-        var items = [];
-        cards.each(function () {
-            var el = $(this);
-            var linkEl = el.find('.b-content__inline_item-link a').first();
-            var href = linkEl.attr('href') || el.attr('data-url') || '';
-            var itemTitle = linkEl.text().trim();
-            var misc = el.find('.b-content__inline_item-link div').text().trim();
-            var ym = misc.match(/\b(\d{4})\b/);
-            var one = 1;
-            if (href && itemTitle) {
-                items.push({ title: itemTitle, year: ym ? ym[one] : '', link: href });
+    function runRezkaSearch(targetHost, allowAgFallback) {
+        var searchUrl = targetHost + '/search/?do=search&subaction=search&q=' + encodeURIComponent(title);
+        var netS = new Lampa.Reguest();
+        netS.timeout(10000);
+        netS["native"](rezkaReqUrl(searchUrl), function (str) {
+            if (destroyed) return;
+            var doc = $('<div>' + String(str || '') + '</div>');
+            var cards = doc.find('.b-content__inline_item');
+            if (!cards.length) {
+                return empty('По запросу (' + title + ') в HDrezka нет результатов.');
             }
-        });
 
-        if (!items.length) {
-            return empty('По запросу (' + title + ') в HDrezka нет результатов.');
-        }
-
-        var z = 0;
-        if (items.length === 1) return loadRezkaPage(items[z].link);
-
-        reset();
-        buildFilter();
-        items.forEach(function (c) {
-            var folder = Lampa.Template.get('cdn_mod_folder', {
-                title: c.title,
-                quality: c.year || '----',
-                info: ''
+            var items = [];
+            cards.each(function () {
+                var el = $(this);
+                var linkEl = el.find('.b-content__inline_item-link a').first();
+                var href = linkEl.attr('href') || el.attr('data-url') || '';
+                var itemTitle = linkEl.text().trim();
+                var misc = el.find('.b-content__inline_item-link div').text().trim();
+                var ym = misc.match(/\b(\d{4})\b/);
+                var one = 1;
+                if (href && itemTitle) {
+                    items.push({ title: itemTitle, year: ym ? ym[one] : '', link: href });
+                }
             });
-            folder.on('hover:enter', function () {
-                _this.activity.loader(true);
-                reset();
-                loadRezkaPage(c.link);
-            }).on('hover:focus', function (e) {
-                last = e.target;
-                scroll.update($(e.target), true);
+
+            if (!items.length) {
+                return empty('По запросу (' + title + ') в HDrezka нет результатов.');
+            }
+
+            var z = 0;
+            if (items.length === 1) return loadRezkaPage(items[z].link);
+
+            reset();
+            buildFilter();
+            items.forEach(function (c) {
+                var folder = Lampa.Template.get('cdn_mod_folder', {
+                    title: c.title,
+                    quality: c.year || '----',
+                    info: ''
+                });
+                folder.on('hover:enter', function () {
+                    _this.activity.loader(true);
+                    reset();
+                    loadRezkaPage(c.link);
+                }).on('hover:focus', function (e) {
+                    last = e.target;
+                    scroll.update($(e.target), true);
+                });
+                scroll.append(folder);
             });
-            scroll.append(folder);
-        });
-        loading(false);
-        _this.start(true);
-    }, function () {
-        if (!destroyed) empty('Поиск HDrezka не ответил (проверьте зеркало в настройках).');
-    }, false, { dataType: 'text', withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: headers });
-    networks.push(netS);
+            loading(false);
+            _this.start(true);
+        }, function () {
+            if (destroyed) return;
+            var agHost = 'https://' + 'rezka.ag';
+            if (allowAgFallback && targetHost !== agHost) {
+                return runRezkaSearch(agHost, false);
+            }
+            empty('Поиск HDrezka не ответил (проверьте зеркало в настройках).');
+        }, false, { dataType: 'text', withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: headers });
+        networks.push(netS);
+    }
+
+    runRezkaSearch(host, true);
 }
 function changeSource(newSource) {
     currentSource = newSource;
