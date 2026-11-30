@@ -149,14 +149,6 @@
         return net;
     }
 
-        net.silent(url, function (data) {
-            call(data);
-        }, function (a, c) {
-            if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
-        }, false, { dataType: 'json' });
-        return net;
-    }
-
     /** GET текст (HTML) через Lampa.Reguest */
     function getText(url, call, error, post_data, customTimeout) {
         var net = new Lampa.Reguest();
@@ -977,7 +969,7 @@ function searchAnilibria(searchMovie) {
             }
 
             if (items.length === 1 && cards.length === 1 && is_sure) {
-                var c0 = cards;
+                var c0 = cards[0];
                 var exactMatch = false;
                 if (orig_titles.length) exactMatch |= modEqualAnyTitle([c0.en_title, c0.ru_title, c0.alt_title], orig_titles);
                 if (select_title) exactMatch |= modEqualAnyTitle([c0.ru_title, c0.en_title, c0.alt_title], [select_title]);
