@@ -63,9 +63,9 @@
     }
 
     /** GET JSON через Lampa.Reguest (native как в online_mod) */
-    function getJson(url, call, error) {
+    function getJson(url, call, error, customTimeout) {
         var net = new Lampa.Reguest();
-        net.timeout(15000);
+        net.timeout(customTimeout || 5000);
         console.log('[CDN] GET JSON:', url);
         net["native"](url, function (data) {
             call(data);
@@ -77,9 +77,9 @@
     }
 
     /** GET текст (HTML) через Lampa.Reguest */
-    function getText(url, call, error, post_data) {
+    function getText(url, call, error, post_data, customTimeout) {
         var net = new Lampa.Reguest();
-        net.timeout(15000);
+        net.timeout(customTimeout || 4500);
         console.log('[CDN] ' + (post_data ? 'POST' : 'GET') + ' TEXT:', url);
         net["native"](url, function (data) {
             call(data);
@@ -203,13 +203,13 @@
             var attempts = [];
             var want = [];
 
-            function pushTitle(t) {
+            function pushTitle(t, searchAllowed) {
                 if (!t || typeof t !== 'string') return;
                 var clean = t.trim();
                 var n = norm(clean);
                 if (!n) return;
                 if (want.indexOf(n) === -1) want.push(n);
-                if (!attempts.some(function (a) { return norm(a) === n; })) {
+                if (searchAllowed !== false && attempts.length < 2 && !attempts.some(function (a) { return norm(a) === n; })) {
                     attempts.push(clean);
                 }
             }
@@ -222,7 +222,7 @@
             if (card.alternative_titles && card.alternative_titles.results) {
                 card.alternative_titles.results.forEach(function (t) {
                     if (t && (t.iso_3166_1 === 'RU' || t.iso_3166_1 === 'US' || t.iso_3166_1 === 'JP' || t.iso_3166_1 === 'GB')) {
-                        pushTitle(t.title);
+                        pushTitle(t.title, false);
                     }
                 });
             }
@@ -238,21 +238,21 @@
                 var tmdbUrl = Lampa.TMDB.api(tmdbType + '/' + card.id + '?api_key=4ef0d7355d9ffb5151e987764708ce96&language=en-US&append_to_response=alternative_titles');
                 var netTmdb = getJson(tmdbUrl, function (meta) {
                     if (meta) {
-                        pushTitle(meta.title);
-                        pushTitle(meta.name);
-                        pushTitle(meta.original_title);
-                        pushTitle(meta.original_name);
+                        pushTitle(meta.title, true);
+                        pushTitle(meta.name, true);
+                        pushTitle(meta.original_title, true);
+                        pushTitle(meta.original_name, true);
                         var alt = (meta.alternative_titles && (meta.alternative_titles.titles || meta.alternative_titles.results)) || [];
                         alt.forEach(function (t) {
                             if (t && (t.iso_3166_1 === 'RU' || t.iso_3166_1 === 'US' || t.iso_3166_1 === 'JP')) {
-                                pushTitle(t.title);
+                                pushTitle(t.title, false);
                             }
                         });
                     }
                     startSearch();
                 }, function () {
                     startSearch();
-                });
+                }, 4000);
                 if (networks) networks.push(netTmdb);
                 return;
             }
@@ -260,9 +260,10 @@
             startSearch();
 
             function tryQuery(i) {
-                if (i >= attempts.length) return error && error('не найдено на ' + activeMirror);
+                if (i >= attempts.length) return error && error(Lampa.Lang.translate('online_mod_query_start') + ' (' + (attempts[0] || '') + ') ' + Lampa.Lang.translate('online_mod_query_end'));
                 var net = getText(activeMirror + '/index.php?do=search', function (html) {
                     var links = extractPageLinks(html);
+                    if (!links.length) return tryQuery(i + 1);
                     tryPages(links, 0, function (titleId, pub, aggr) {
                         call({
                             url: playlistUrlAggr(titleId, aggr || (isAnix ? 'mali' : 'kp'), pub || activePub),
@@ -272,14 +273,14 @@
                         tryQuery(i + 1);
                     });
                 }, function () {
-                    tryQuery(i + 1);
-                }, 'do=search&subaction=search&story=' + encodeURIComponent(attempts[i]));
+                    error && error('Источник ' + activeMirror + ' не отвечает.');
+                }, 'do=search&subaction=search&story=' + encodeURIComponent(attempts[i]), 4000);
                 if (networks) networks.push(net);
             }
 
             function extractPageLinks(html) {
                 var out = [], re = /href="((?:https?:\/\/[^"]+)?\/\d+-[^"#?]+\.html)"/gi, m;
-                while ((m = re.exec(html)) && out.length < 6) {
+                while ((m = re.exec(html)) && out.length < 2) {
                     var u = m[1];
                     if (u.charAt(0) == '/') u = activeMirror + u;
                     if (out.indexOf(u) == -1) out.push(u);
