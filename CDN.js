@@ -99,44 +99,55 @@
         return Lampa.Utils.hash(s);
     }
 
-    /** GET JSON: для cdnvideohub/video передаем Origin/Referer через прокси или Android headers */
+    /** GET JSON: для cdnvideohub передаем Origin/Referer iframe-плеера (player.cdnvideohub.com) */
     function getJson(url, call, error, customTimeout) {
         var net = new Lampa.Reguest();
         net.timeout(customTimeout || 15000);
 
         if (url.indexOf('cdnvideohub.com') !== -1) {
-            var refHost = 'https://' + 'animego.me';
-            var headers = (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')) ? {
-                'Origin': refHost,
-                'Referer': refHost + '/'
-            } : {};
+            var playerOrigin = 'https://' + 'player.cdnvideohub.com';
+            var playerRef = playerOrigin + '/s2/v2.43.64/frame/';
+            var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
 
-            net["native"](url, function (data) {
+            if (isAndroid) {
+                net["native"](url, function (data) {
+                    call(data);
+                }, function (a, c) {
+                    if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
+                }, false, {
+                    dataType: 'json',
+                    headers: {
+                        'Origin': playerOrigin,
+                        'Referer': playerRef
+                    }
+                });
+                return net;
+            }
+
+            // В браузере оба запроса (и playlist, и video) идут через один прокси с Origin/Referer плеера
+            var prox = 'https://' + 'cors.nb557.' + 'workers.dev/';
+            var proxEnc = 'param/Origin=' + encodeURIComponent(playerOrigin) + '/param/Referer=' + encodeURIComponent(playerRef) + '/';
+            var pos = url.indexOf('/');
+            if (pos !== -1 && url.charAt(pos + 1) === '/') pos++;
+            var part1 = pos !== -1 ? url.substring(0, pos + 1) : '';
+            var part2 = pos !== -1 ? url.substring(pos + 1) : url;
+            var proxUrl = prox + 'enc/' + encodeURIComponent(btoa(proxEnc + part1)) + '/' + part2;
+
+            net["native"](proxUrl, function (data) {
                 call(data);
             }, function (a, c) {
-                // Если прямой запрос с браузера получил 403 на /video/ — проксируем с Origin/Referer animego.me
-                if (url.indexOf('/sv/video/') !== -1) {
-                    var prox = new Date().getHours() % 2 ? 'https://' + 'cors.nb557.' + 'workers.dev/' : 'https://' + 'cors.fx666.' + 'workers.dev/';
-                    var proxEnc = 'param/Origin=' + encodeURIComponent(refHost) + '/param/Referer=' + encodeURIComponent(refHost + '/') + '/';
-                    var pos = url.indexOf('/');
-                    if (pos !== -1 && url.charAt(pos + 1) === '/') pos++;
-                    var part1 = pos !== -1 ? url.substring(0, pos + 1) : '';
-                    var part2 = pos !== -1 ? url.substring(pos + 1) : url;
-                    var proxUrl = prox + 'enc/' + encodeURIComponent(btoa(proxEnc + part1)) + '/' + part2;
-
-                    var net2 = new Lampa.Reguest();
-                    net2.timeout(customTimeout || 12000);
-                    net2["native"](proxUrl, function (data2) {
-                        call(data2);
-                    }, function (a2, c2) {
-                        if (error) error((a2 && a2.status ? a2.status : '') + ' ' + (c2 || ''));
-                    }, false, { dataType: 'json' });
-                    return;
-                }
                 if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
-            }, false, { dataType: 'json', headers: headers });
+            }, false, { dataType: 'json' });
             return net;
         }
+
+        net.silent(url, function (data) {
+            call(data);
+        }, function (a, c) {
+            if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
+        }, false, { dataType: 'json' });
+        return net;
+    }
 
         net.silent(url, function (data) {
             call(data);
@@ -963,33 +974,17 @@ function searchAnilibria(searchMovie) {
                     }
                 }
 
-                if (cards.length > 1 && search_year) {
-                    var tmp3 = cards.filter(function (c) { return c.year == search_year; });
-                    if (!tmp3.length) tmp3 = cards.filter(function (c) { return c.year && c.year > search_year - 2 && c.year < search_year + 2; });
-                    if (tmp3.length) cards = tmp3;
-                }
             }
 
-            if (cards.length == 1 && is_sure) {
-                if (search_year && cards.year) {
-                    is_sure = cards.year > search_year - 2 && cards.year < search_year + 2;
-                }
-                if (is_sure) {
-                    is_sure = false;
-                    if (orig_titles.length) {
-                        is_sure |= modEqualAnyTitle([cards.en_title, cards.ru_title, cards.alt_title], orig_titles);
-                    }
-                    if (select_title) {
-                        is_sure |= modEqualAnyTitle([cards.ru_title, cards.en_title, cards.alt_title], [select_title]);
-                    }
-                }
+            if (items.length === 1 && cards.length === 1 && is_sure) {
+                var c0 = cards;
+                var exactMatch = false;
+                if (orig_titles.length) exactMatch |= modEqualAnyTitle([c0.en_title, c0.ru_title, c0.alt_title], orig_titles);
+                if (select_title) exactMatch |= modEqualAnyTitle([c0.ru_title, c0.en_title, c0.alt_title], [select_title]);
+                if (exactMatch) return loadAnilibriaRelease(c0.id, select_title);
             }
 
-            if (cards.length == 1 && is_sure) {
-                loadAnilibriaRelease(cards.id, select_title);
-            } else {
-                showAnilibriaSimilars(items, select_title);
-            }
+            showAnilibriaSimilars(items, select_title);
         } else {
             empty((Lampa.Lang.translate('online_mod_query_start') || 'По запросу') + ' (' + select_title + ') ' + (Lampa.Lang.translate('online_mod_query_end') || 'нет результатов'));
         }
