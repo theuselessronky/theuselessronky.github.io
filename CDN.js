@@ -14,33 +14,49 @@
 
     var KEY_QUALITY = 'lordfilm_quality';   // предпочитаемое качество
     var KEY_SOURCE = 'lordfilm_source';     // выбранный источник
-    var KEY_KODIK_PROXY = 'cdn_kodik_proxy';
-    var KEY_KODIK_TOKEN = 'cdn_kodik_token';
-    var KEY_MIRROR_KODIK = 'cdn_mirror_kodik';
+    var KEY_MIRROR_ZETFLIX = 'cdn_mirror_zetflix';
     var KEY_MIRROR_ANILIBRIA = 'cdn_mirror_anilibria';
+    var KEY_MIRROR_ANIMEVOST = 'cdn_mirror_animevost';
     var KEY_MIRROR_LORDFILM = 'cdn_mirror_lordfilm';
     var KEY_MIRROR_SHIKIMORI = 'cdn_mirror_shikimori';
+    var KEY_REZKA_MIRROR = 'cdn_rezka_mirror';
+    var KEY_REZKA_NAME = 'cdn_rezka_name';
+    var KEY_REZKA_PASS = 'cdn_rezka_password';
+    var KEY_REZKA_COOKIE = 'cdn_rezka_cookie';
+    var KEY_FILMIX_TOKEN = 'cdn_filmix_token';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
-    var KODIK_PROXIES = [
-        'https://' + 'corsproxy.io' + '/?url='
-    ];
-    var KODIK_BUILTIN_TOKENS = [
-        '625a374128f274373a55142429216143',
-        '71aa2680796330576442416343474265',
-        'a2780520413384523892174974667028'
-    ];
+    var FILMIX_APP_HOST = 'http://' + 'filmixapp.cyou';
+    var FILMIX_SITE_HOST = 'https://' + 'filmix.gg';
+    var BASE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
+    var FILMIX_UA = 'okhttp/3.10.0';
 
-    function getKodikTokensList() {
-        var custom = String(Storage.get(KEY_KODIK_TOKEN, '') || '').trim();
-        var list = [];
-        if (custom && custom !== 'b7cc4293ed475c4ad1fd599d114f4435') list.push(custom);
-        KODIK_BUILTIN_TOKENS.forEach(function (t) {
-            if (list.indexOf(t) === -1) list.push(t);
-        });
-        return list;
+    function randomHex(len) {
+        var s = '', chars = '0123456789abcdef';
+        for (var i = 0; i < len; i++) s += chars.charAt(Math.floor(Math.random() * 16));
+        return s;
     }
 
+    function randomId(len) {
+        var s = '', chars = '0123456789abcdefghijklmnopqrstuvwxyz';
+        for (var i = 0; i < len; i++) s += chars.charAt(Math.floor(Math.random() * chars.length));
+        return s;
+    }
+
+    function getRezkaMirror() {
+        return cleanBaseUrl(Storage.get(KEY_REZKA_MIRROR, ''), 'https://' + 'kvk.zone');
+    }
+
+    function filmixQueryParams(devId, token) {
+        return '?user_dev_id=' + devId + '&user_dev_name=Xiaomi&user_dev_token=' + (token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&user_dev_vendor=Xiaomi&user_dev_os=14&user_dev_apk=2.2.0&app_lang=ru-rRU';
+    }
+    var KP_UNOFFICIAL_API = 'https://' + 'kinopoiskapiunofficial.' + 'tech';
+    var KP_UNOFFICIAL_KEY = '2a4a0808-81a3-40ae-b5d3-d1e5c278e6d7';
+
+    function getZetflixEmbed() {
+        var base = cleanBaseUrl(Storage.get(KEY_MIRROR_ZETFLIX, ''), 'https://' + 'hidxlglk.' + 'deploy.cx');
+        return base.indexOf('/lite/zetflix') !== -1 ? base : base + '/lite/zetflix';
+    }
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
     var PUB_SHIKIMORI = 3058;               // publisher id Shikimori
     var PUB = PUB_LORDFILM;
@@ -52,8 +68,9 @@
         return val;
     }
 
-    function getKodikApi() {
-        return cleanBaseUrl(Storage.get(KEY_MIRROR_KODIK, ''), 'https://' + 'kodik-api.com');
+    function getAnimevostApi() {
+        var base = cleanBaseUrl(Storage.get(KEY_MIRROR_ANIMEVOST, ''), 'https://' + 'api.animevost.org');
+        return base.indexOf('/v1') !== -1 ? base : base + '/v1';
     }
 
     function getAnilibriaApi() {
@@ -487,14 +504,17 @@
         var filter = new Lampa.Filter(object);
 
         var SOURCES = [
-            { name: 'kodik', title: 'Kodik' },
+            { name: 'filmix', title: 'Filmix' },
+            { name: 'rezka', title: 'HDrezka' },
+            { name: 'zetflix', title: 'Zetflix' },
             { name: 'anilibria', title: 'AniLibria' },
+            { name: 'animevost', title: 'AnimeVost' },
             { name: 'lordfilm', title: 'LordFilm' },
             { name: 'shikimori', title: 'Shikimori' }
         ];
 
-        var currentSource = Storage.get(KEY_SOURCE, 'kodik');
-        if (!SOURCES.some(function (s) { return s.name === currentSource; })) currentSource = 'kodik';
+        var currentSource = Storage.get(KEY_SOURCE, 'filmix');
+        if (!SOURCES.some(function (s) { return s.name === currentSource; })) currentSource = 'filmix';
 
         var last;
         var destroyed = false;
@@ -737,7 +757,7 @@
         }
 
         function getStream(element, call, error) {
-            if (currentSource === 'kodik') return getKodikStream(element, call, error);
+            if (currentSource === 'rezka') return getRezkaStream(element, call, error);
             if (element.stream) return call(element);
 
             var net = getJson(videoUrl(element.vkId), function (data) {
@@ -1043,216 +1063,766 @@ var url = getAnilibriaApi() + '/app/search/releases?query=' + encodeURIComponent
     networks.push(net);
 }
 
-function decodeKodikUrl(str) {
-    if (!str) return '';
-    if (str.indexOf('http') === 0) return str;
-    if (str.indexOf('//') === 0) return 'https:' + str;
-    var shifts = new Array(18, 13);
-    for (var s = 0; s < shifts.length; s++) {
-        var step = shifts[s];
-        var shifted = str.replace(/[a-zA-Z]/g, function (c) {
-            var code = c.charCodeAt(0);
-            var limit = c <= 'Z' ? 90 : 122;
-            code += step;
-            if (code > limit) code -= 26;
-            return String.fromCharCode(code);
+function loadAnimevostRelease(item, fallbackTitle) {
+    var api = getAnimevostApi();
+    var net = getText(api + '/playlist', function (raw) {
+        if (destroyed) return;
+        loading(false);
+        var list;
+        try { list = JSON.parse(raw); } catch (e) { list = null; }
+        if (!list || !(list instanceof Array) || !list.length) {
+            return empty('В релизе AnimeVost нет доступных серий.');
+        }
+
+        idKey = 'animevost:' + item.id;
+        list.sort(function (a, b) {
+            var na = parseInt(String(a.name || '').replace(/\D+/g, ''), 10) || 0;
+            var nb = parseInt(String(b.name || '').replace(/\D+/g, ''), 10) || 0;
+            return na - nb;
         });
-        try {
-            var dec = atob(shifted);
-            if (dec.indexOf('http') === 0 || dec.indexOf('//') === 0) {
-                return dec.indexOf('//') === 0 ? 'https:' + dec : dec;
-            }
-        } catch (e) { }
-    }
-    return '';
-}
 
-function kodikNativeReq(url, dataType, postData, onOk, onErr, customTimeout) {
-    var net = new Lampa.Reguest();
-    net.timeout(customTimeout || 6000);
-    net["native"](url, onOk, onErr, postData || false, { dataType: dataType });
-    networks.push(net);
-    return net;
-}
-
-function kodikWrapEnc(proxyBase, rawUrl) {
-    return proxyBase + encodeURIComponent(rawUrl);
-}
-
-function kodikSmartReq(rawUrl, dataType, postData, useProxy, onOk, onErr) {
-    kodikNativeReq(rawUrl, dataType, postData, onOk, function () {
-        if (destroyed) return;
-        if (!useProxy) return onErr && onErr();
-        (function tryProx(idx) {
-            if (idx >= KODIK_PROXIES.length) return onErr && onErr();
-            kodikNativeReq(kodikWrapEnc(KODIK_PROXIES[idx], rawUrl), dataType, postData, onOk, function () {
-                if (!destroyed) tryProx(idx + 1);
-            }, 6000);
-        })(0);
-    }, useProxy ? 2500 : 6000);
-}
-
-function getKodikStream(element, call, error) {
-    if (element.stream) return call(element);
-    var link = element._kodikLink;
-    if (!link) return error('нет ссылки Kodik');
-    if (link.indexOf('//') === 0) link = 'https:' + link;
-
-    var useProxy = flagOn(KEY_KODIK_PROXY, true);
-
-    kodikSmartReq(link, 'text', false, useProxy, function (html) {
-        if (destroyed) return;
-        var idx = 1;
-        var urlParamsMatch = /var\s+urlParams\s*=\s*'([^']+)'/.exec(html);
-        var typeMatch = /videoInfo\.type\s*=\s*'([^']+)'/.exec(html);
-        var hashMatch = /videoInfo\.hash\s*=\s*'([^']+)'/.exec(html);
-        var idMatch = /videoInfo\.id\s*=\s*'([^']+)'/.exec(html);
-        var epMatch = /type:"POST",url:atob\("([^"]+)"\)/i.exec(html);
-
-        if (!typeMatch || !hashMatch || !idMatch) return error('не найдены параметры плеера');
-
-        var endpoint = '/ftor';
-        if (epMatch) {
-            try {
-                var decEp = atob(epMatch[idx]);
-                if (decEp.indexOf('/') === 0) endpoint = decEp;
-            } catch (e) { }
-        }
-
-        var domainMatch = link.match(/^https?:\/\/([^\/]+)/);
-        var domain = domainMatch ? domainMatch[idx] : 'kodik.info';
-        var apiPost = 'https://' + domain + endpoint;
-        var postData = 'type=' + encodeURIComponent(typeMatch[idx]) +
-            '&hash=' + encodeURIComponent(hashMatch[idx]) +
-            '&id=' + encodeURIComponent(idMatch[idx]);
-
-        if (urlParamsMatch) {
-            try {
-                var up = JSON.parse(urlParamsMatch[idx]);
-                if (up.d) postData += '&d=' + encodeURIComponent(up.d);
-                if (up.d_sign) postData += '&d_sign=' + encodeURIComponent(up.d_sign);
-                if (up.pd) postData += '&pd=' + encodeURIComponent(up.pd);
-                if (up.pd_sign) postData += '&pd_sign=' + encodeURIComponent(up.pd_sign);
-                if (up.ref) postData += '&ref=' + encodeURIComponent(up.ref);
-                if (up.ref_sign) postData += '&ref_sign=' + encodeURIComponent(up.ref_sign);
-            } catch (e) { }
-        }
-
-        kodikSmartReq(apiPost, 'json', postData, useProxy, function (res) {
-            if (destroyed) return;
-            var links = res && res.links;
-            if (!links) return error('пустые ссылки Kodik');
-            var z = 0;
+        var mappedItems = list.map(function (ep, idx) {
             var qMap = {};
-            if (links['1080'] && links['1080'][z]) qMap['1080p'] = decodeKodikUrl(links['1080'][z].src);
-            if (links['720'] && links['720'][z]) qMap['720p'] = decodeKodikUrl(links['720'][z].src);
-            if (links['480'] && links['480'][z]) qMap['480p'] = decodeKodikUrl(links['480'][z].src);
-            if (links['360'] && links['360'][z]) qMap['360p'] = decodeKodikUrl(links['360'][z].src);
-
+            if (ep.hd) qMap['720p'] = ep.hd;
+            if (ep.std) qMap['480p'] = ep.std;
             var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
             var pick = pickQuality(qMap, pref);
-            if (!pick) return error('нет доступного качества');
-            element.stream = pick.url;
-            element.qualitys = qMap;
-            call(element);
-        }, function () {
-            if (!destroyed) error('ошибка /ftor Kodik');
-        });
-    }, function () {
-        if (!destroyed) error('страница Kodik не ответила');
-    });
-}
 
-function searchKodik(searchMovie) {
-    var title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
-    title = title.replace(/\s+\d{4}$/, '').trim();
-    var imdb = String(searchMovie.imdb_id || '').trim();
-    var kodikApi = getKodikApi();
-    var useProxy = flagOn(KEY_KODIK_PROXY, true);
-    var tokens = getKodikTokensList();
+            return {
+                vkId: 'av_' + item.id + '_' + (idx + 1),
+                season: 1,
+                episode: parseInt(String(ep.name || '').replace(/\D+/g, ''), 10) || (idx + 1),
+                voiceStudio: 'AnimeVost',
+                voiceType: ep.name || 'Озвучка',
+                _directStream: pick ? pick.url : '',
+                _directQualities: qMap
+            };
+        }).filter(function (it) { return Boolean(it._directStream); });
 
-    function tryWithToken(tIdx, useImdb) {
-        if (tIdx >= tokens.length) {
-            loading(false);
-            return empty('Токены Kodik отклонены (401) или API не ответил.');
+        if (!mappedItems.length) {
+            return empty('Потоки AnimeVost недоступны.');
         }
 
-        var token = tokens[tIdx];
-        var queryPart = (useImdb && imdb && !object.clarification)
-            ? ('imdb_id=' + encodeURIComponent(imdb))
-            : ('title=' + encodeURIComponent(title));
-        var rawUrl = kodikApi + '/search?token=' + encodeURIComponent(token) + '&' + queryPart + '&with_episodes=true&with_material_data=true';
+        var z = 0;
+        var titleParts = String(item.title || fallbackTitle || '').split('/');
+        buildExtract({
+            isSerial: mappedItems.length > 1,
+            titleName: (titleParts[z] || fallbackTitle || '').trim(),
+            items: mappedItems
+        });
 
-        kodikSmartReq(rawUrl, 'json', {}, useProxy, function (data) {
-            if (destroyed) return;
-            if (data && data.error) {
-                return tryWithToken(tIdx + 1, useImdb);
+        var entries = filtred();
+        entries.forEach(function (entry) {
+            var found = mappedItems.filter(function (m) { return m.vkId === entry.vkId; })[z];
+            if (found) {
+                entry.stream = found._directStream;
+                entry.qualitys = found._directQualities;
             }
-            var results = (data && data.results) || [];
-            if (!results.length && useImdb && imdb && title) {
-                return tryWithToken(tIdx, false);
-            }
-            if (!results.length) {
-                loading(false);
-                return empty('По запросу (' + title + ') в Kodik нет результатов.');
-            }
+        });
 
-            loading(false);
+        append(entries);
+    }, function () {
+        if (!destroyed) empty('Не удалось загрузить плейлист AnimeVost.');
+    }, 'id=' + encodeURIComponent(item.id), 8000);
+    networks.push(net);
+}
+
+function showAnimevostSimilars(items, fallbackTitle) {
+    reset();
+    buildFilter();
+    var z = 0;
+    var one = 1;
+    items.forEach(function (c) {
+        var parts = String(c.title || fallbackTitle).split('/');
+        var mainTitle = (parts[z] || fallbackTitle).trim();
+        var altTitle = (parts[one] || '').trim();
+        var info = [];
+        if (altTitle) info.push(altTitle);
+        if (c.series) info.push(String(c.series));
+
+        var folder = Lampa.Template.get('cdn_mod_folder', {
+            title: mainTitle,
+            quality: c.year ? String(c.year).slice(0, 4) : '----',
+            info: info.length ? ' / ' + info.join(' / ') : ''
+        });
+
+        folder.on('hover:enter', function () {
+            _this.activity.loader(true);
+            reset();
+            loadAnimevostRelease(c, mainTitle);
+        }).on('hover:focus', function (e) {
+            last = e.target;
+            scroll.update($(e.target), true);
+        });
+
+        scroll.append(folder);
+    });
+    loading(false);
+    _this.start(true);
+}
+
+function searchAnimevost(searchMovie) {
+    var title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
+    title = title.replace(/\s+\d{4}$/, '').trim();
+    if (!title) return empty('Нет названия для поиска в AnimeVost.');
+
+    var api = getAnimevostApi();
+    var net = getText(api + '/search', function (raw) {
+        if (destroyed) return;
+        var res;
+        try { res = JSON.parse(raw); } catch (e) { res = null; }
+        var items = (res && res.data) || [];
+        if (!items.length) {
+            return empty('По запросу (' + title + ') в AnimeVost нет результатов.');
+        }
+        if (items.length === 1) {
             var z = 0;
-            var firstRes = results[z];
-            idKey = 'kodik:' + (firstRes.id || title);
-            var isSerial = Boolean(firstRes.seasons);
-            var mappedItems = [];
+            return loadAnimevostRelease(items[z], title);
+        }
+        showAnimevostSimilars(items, title);
+    }, function () {
+        if (!destroyed) empty('API AnimeVost не ответил.');
+    }, 'name=' + encodeURIComponent(title), 8000);
+    networks.push(net);
+}
 
-            results.forEach(function (res) {
-                var studio = (res.translation && res.translation.title) || 'Озвучка';
-                if (res.seasons) {
-                    for (var sNum in res.seasons) {
-                        var eps = res.seasons[sNum].episodes || {};
-                        for (var eNum in eps) {
-                            mappedItems.push({
-                                vkId: 'kd_' + res.id + '_s' + sNum + '_e' + eNum,
-                                season: parseInt(sNum, 10),
-                                episode: parseInt(eNum, 10),
-                                voiceStudio: studio,
-                                voiceType: '',
-                                _kodikLink: eps[eNum]
-                            });
-                        }
-                    }
-                } else if (res.link) {
+function parseZetflixPlaylistStr(str) {
+    var pl = [];
+    if (!str || str.indexOf('[') !== 0) return pl;
+    str.substring(1).split(/, *\[/).forEach(function (item) {
+        item = item.trim();
+        if (item.charAt(item.length - 1) === ',') item = item.slice(0, -1).trim();
+        var end = item.indexOf(']');
+        if (end >= 0) {
+            var label = item.substring(0, end).trim();
+            var links = item.substring(end + 1).split(' or ').map(function (l) {
+                return l.trim().replace(/^http:\/\//i, 'https://');
+            }).filter(Boolean);
+            if (links.length) pl.push({ label: label, links: links });
+        }
+    });
+    return pl;
+}
+
+function searchZetflix(searchMovie) {
+    var title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
+    title = title.replace(/\s+\d{4}$/, '').trim();
+    var isSerial = isSerialCard(searchMovie);
+    var totalSeasons = parseInt(searchMovie.number_of_seasons, 10) || 1;
+
+    function loadZetflixByKp(kpId) {
+        if (!kpId || isNaN(kpId)) {
+            return empty('Не удалось определить Kinopoisk ID для Zetflix.');
+        }
+
+        var activeSeason = isSerial ? (choice.season + 1) : 0;
+        var url = getZetflixEmbed() + '?kinopoisk_id=' + encodeURIComponent(kpId) + (activeSeason ? '&s=' + activeSeason : '') + '&orightml=true';
+
+        var meta = $('head meta[name="referrer"]');
+        var prevRef = meta.attr('content') || 'never';
+        meta.attr('content', 'origin');
+
+        var net = new Lampa.Reguest();
+        net.timeout(10000);
+        net.silent(url, function (html) {
+            meta.attr('content', prevRef);
+            if (destroyed) return;
+            loading(false);
+
+            var cleanHtml = String(html || '').replace(/\n/g, '');
+            var find = cleanHtml.match(/Playerjs\(({.*?})\);/);
+            var json = null;
+            try {
+                if (find) {
+                    var idx1 = 1;
+                    json = (0, eval)('"use strict"; (function(){ var sign = function(){}; return ' + find[idx1] + '; })();');
+                }
+            } catch (e) { }
+
+            if (!json || !json.file) {
+                return empty('По запросу (' + title + ') в Zetflix нет результатов.');
+            }
+
+            idKey = 'zetflix:' + kpId;
+            var rawList = typeof json.file === 'string' ? [json] : json.file;
+            var mappedItems = [];
+            var z = 0;
+
+            rawList.forEach(function (block) {
+                if (block.folder && Array.isArray(block.folder)) {
+                    var voiceName = block.title || block.comment || 'Озвучка';
+                    block.folder.forEach(function (ep, eIdx) {
+                        if (!ep.file) return;
+                        var parsed = parseZetflixPlaylistStr(ep.file);
+                        if (!parsed.length) return;
+                        var qMap = {};
+                        parsed.forEach(function (p) { qMap[p.label] = p.links[z]; });
+                        var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+                        var pick = pickQuality(qMap, pref);
+                        var epNum = parseInt(String(ep.title || ep.comment || '').replace(/\D+/g, ''), 10) || (eIdx + 1);
+
+                        mappedItems.push({
+                            vkId: 'zf_' + kpId + '_s' + activeSeason + '_e' + epNum + '_' + voiceName,
+                            season: activeSeason || 1,
+                            episode: epNum,
+                            voiceStudio: voiceName,
+                            voiceType: '',
+                            _directStream: pick ? pick.url : '',
+                            _directQualities: qMap
+                        });
+                    });
+                } else if (block.file) {
+                    var parsedMovie = parseZetflixPlaylistStr(block.file);
+                    if (!parsedMovie.length) return;
+                    var qMapM = {};
+                    parsedMovie.forEach(function (p) { qMapM[p.label] = p.links[z]; });
+                    var prefM = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+                    var pickM = pickQuality(qMapM, prefM);
+                    var mVoice = block.title || block.comment || title;
+
                     mappedItems.push({
-                        vkId: 'kd_' + res.id,
+                        vkId: 'zf_' + kpId + '_' + mVoice,
                         season: 1,
                         episode: 1,
-                        voiceStudio: studio,
+                        voiceStudio: mVoice,
                         voiceType: '',
-                        _kodikLink: res.link
+                        _directStream: pickM ? pickM.url : '',
+                        _directQualities: qMapM
                     });
                 }
             });
 
             if (!mappedItems.length) {
-                return empty('В Kodik нет доступных серий.');
+                return empty('Потоки Zetflix недоступны.');
             }
 
             buildExtract({
                 isSerial: isSerial,
-                titleName: firstRes.title || title,
+                titleName: title,
                 items: mappedItems
             });
-            append(filtred());
+
+            if (isSerial && totalSeasons > 1) {
+                var allSeasons = [];
+                for (var s = 1; s <= totalSeasons; s++) allSeasons.push(s);
+                extract.seasons = allSeasons;
+            }
+
+            var entries = filtred();
+            entries.forEach(function (entry) {
+                var found = mappedItems.filter(function (m) { return m.vkId === entry.vkId; })[z];
+                if (found) {
+                    entry.stream = found._directStream;
+                    entry.qualitys = found._directQualities;
+                }
+            });
+
+            append(entries);
         }, function () {
-            if (!destroyed) tryWithToken(tIdx + 1, useImdb);
+            meta.attr('content', prevRef);
+            if (!destroyed) empty('Zetflix не ответил.');
+        }, false, { dataType: 'text' });
+        networks.push(net);
+    }
+
+    if (!object.clarification && +searchMovie.kinopoisk_id) {
+        return loadZetflixByKp(+searchMovie.kinopoisk_id);
+    }
+
+    var kpNet = new Lampa.Reguest();
+    kpNet.timeout(8000);
+    var kpUrl = (!object.clarification && searchMovie.imdb_id)
+        ? (KP_UNOFFICIAL_API + '/api/v2.2/films?imdbId=' + encodeURIComponent(searchMovie.imdb_id))
+        : (KP_UNOFFICIAL_API + '/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(title));
+
+    kpNet.silent(kpUrl, function (json) {
+        if (destroyed) return;
+        var list = (json && (json.items || json.films)) || [];
+        var z = 0;
+        var first = list[z];
+        var foundKp = first && (first.kinopoiskId || first.filmId);
+        if (foundKp) {
+            searchMovie.kinopoisk_id = foundKp;
+            return loadZetflixByKp(foundKp);
+        }
+        empty('Фильм не найден в базе Кинопоиска для Zetflix.');
+    }, function () {
+        if (!destroyed) empty('Не удалось получить Kinopoisk ID для Zetflix.');
+    }, false, {
+        headers: { 'X-API-KEY': KP_UNOFFICIAL_KEY }
+    });
+    networks.push(kpNet);
+}
+
+var filmixState = {
+    maxQuality: 480,
+    checked: false,
+    devId: randomHex(16)
+};
+
+function searchFilmix(searchMovie) {
+    var title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
+    title = title.replace(/\s+\d{4}$/, '').trim();
+    if (!title) return empty('Нет названия для поиска в Filmix.');
+
+    var token = String(Storage.get(KEY_FILMIX_TOKEN, '') || '').trim();
+    var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+    var headers = isAndroid ? { 'User-Agent': FILMIX_UA } : {};
+
+    function checkProfile(done) {
+        if (filmixState.checked || !token) {
+            filmixState.checked = true;
+            return done();
+        }
+        filmixState.checked = true;
+        var netP = new Lampa.Reguest();
+        netP.timeout(8000);
+        netP["native"](FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, token), function (found) {
+            if (found && found.user_data) {
+                filmixState.maxQuality = 720;
+                if (found.user_data.is_pro) filmixState.maxQuality = 1080;
+                if (found.user_data.is_pro_plus) filmixState.maxQuality = 2160;
+            }
+            done();
+        }, function () { done(); }, false, { headers: headers });
+        networks.push(netP);
+    }
+
+    function openPost(postId) {
+        var netPost = new Lampa.Reguest();
+        netPost.timeout(12000);
+        netPost["native"](FILMIX_APP_HOST + '/api/v2/post/' + postId + filmixQueryParams(filmixState.devId, token), function (found) {
+            if (destroyed) return;
+            loading(false);
+            var pl = (found && found.player_links) || {};
+            var mappedItems = [];
+            var maxQ = filmixState.maxQuality;
+
+            if (pl.playlist && Object.keys(pl.playlist).length > 0) {
+                var sIdx = 0;
+                for (var sKey in pl.playlist) {
+                    sIdx++;
+                    var sObj = pl.playlist[sKey];
+                    for (var vKey in sObj) {
+                        var epsObj = sObj[vKey];
+                        var eIdx = 0;
+                        for (var eKey in epsObj) {
+                            eIdx++;
+                            var epFile = epsObj[eKey];
+                            var quals = (epFile.qualities || []).filter(function (q) { return !isNaN(q) && q <= maxQ; }).sort(function (a, b) { return b - a; });
+                            var z = 0;
+                            if (!quals.length) continue;
+                            var qMap = {};
+                            quals.forEach(function (q) { qMap[q + 'p'] = epFile.link.replace(/%s(\.mp4)/i, q + '$1'); });
+                            var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+                            var pick = pickQuality(qMap, pref);
+                            var sNum = parseInt(sKey, 10) || sIdx;
+                            var eNum = parseInt(eKey, 10) || eIdx;
+
+                            mappedItems.push({
+                                vkId: 'fx_' + postId + '_s' + sNum + '_e' + eNum + '_' + vKey,
+                                season: sNum,
+                                episode: eNum,
+                                voiceStudio: vKey,
+                                voiceType: '',
+                                _directStream: pick ? pick.url : '',
+                                _directQualities: qMap
+                            });
+                        }
+                    }
+                }
+            } else if (pl.movie && Object.keys(pl.movie).length > 0) {
+                for (var mId in pl.movie) {
+                    var mFile = pl.movie[mId];
+                    var rawLink = mFile.link || '';
+                    var mQuals = rawLink.match(/\[([\d,]*)\]\.mp4/i);
+                    var one = 1;
+                    var qList = mQuals ? mQuals[one].split(',').map(function (q) { return parseInt(q, 10); }).filter(function (q) { return !isNaN(q) && q <= maxQ; }).sort(function (a, b) { return b - a; }) : [maxQ];
+                    if (!qList.length) continue;
+                    var templateUrl = rawLink.replace(/\[[\d,]*\](\.mp4)/i, '%s$1');
+                    var qMapM = {};
+                    qList.forEach(function (q) { qMapM[q + 'p'] = templateUrl.replace(/%s(\.mp4)/i, q + '$1'); });
+                    var prefM = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+                    var pickM = pickQuality(qMapM, prefM);
+
+                    mappedItems.push({
+                        vkId: 'fx_' + postId + '_m' + mId,
+                        season: 1,
+                        episode: 1,
+                        voiceStudio: mFile.translation || 'Озвучка',
+                        voiceType: '',
+                        _directStream: pickM ? pickM.url : '',
+                        _directQualities: qMapM
+                    });
+                }
+            }
+
+            if (!mappedItems.length) {
+                return empty('В Filmix нет доступных потоков.');
+            }
+
+            idKey = 'filmix:' + postId;
+            var isSerial = Boolean(pl.playlist && Object.keys(pl.playlist).length > 0);
+            buildExtract({
+                isSerial: isSerial,
+                titleName: found.title || title,
+                items: mappedItems
+            });
+
+            var z = 0;
+            var entries = filtred();
+            entries.forEach(function (entry) {
+                var m = mappedItems.filter(function (it) { return it.vkId === entry.vkId; })[z];
+                if (m) {
+                    entry.stream = m._directStream;
+                    entry.qualitys = m._directQualities;
+                }
+            });
+            append(entries);
+        }, function () {
+            if (!destroyed) empty('Filmix не ответил при загрузке релиза.');
+        }, false, { headers: headers });
+        networks.push(netPost);
+    }
+
+    checkProfile(function () {
+        var cleanQ = title.replace(/[\s.,:;’'`!?]+/g, ' ').trim();
+        var sUrl = FILMIX_APP_HOST + '/api/v2/search' + filmixQueryParams(filmixState.devId, token) + '&story=' + encodeURIComponent(cleanQ);
+        var netS = new Lampa.Reguest();
+        netS.timeout(12000);
+        netS["native"](sUrl, function (list) {
+            if (destroyed) return;
+            if (!list || !(list instanceof Array) || !list.length) {
+                return empty('По запросу (' + title + ') в Filmix нет результатов.');
+            }
+            var z = 0;
+            if (list.length === 1) return openPost(list[z].id);
+
+            reset();
+            buildFilter();
+            list.forEach(function (c) {
+                var folder = Lampa.Template.get('cdn_mod_folder', {
+                    title: c.title || title,
+                    quality: c.year ? String(c.year) : '----',
+                    info: c.original_title ? ' / ' + c.original_title : ''
+                });
+                folder.on('hover:enter', function () {
+                    _this.activity.loader(true);
+                    reset();
+                    openPost(c.id);
+                }).on('hover:focus', function (e) {
+                    last = e.target;
+                    scroll.update($(e.target), true);
+                });
+                scroll.append(folder);
+            });
+            loading(false);
+            _this.start(true);
+        }, function () {
+            if (!destroyed) empty('API Filmix не ответил.');
+        }, false, { headers: headers });
+        networks.push(netS);
+    });
+}
+
+function decodeRezkaStream(data) {
+    if (!data || data.indexOf('#') !== 0) return data;
+    var enc = function (str) {
+        return btoa(encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, function (_, p1) {
+            return String.fromCharCode('0x' + p1);
+        }));
+    };
+    var dec = function (str) {
+        return decodeURIComponent(atob(str).split('').map(function (c) {
+            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+        }).join(''));
+    };
+    var trashList = ['$$!!@$$@^!@#$$@', '@@@@@!##!^^^', '####^!!##!@@', '^^^!@##!!##', '$$#!!@#!@##'];
+    var x = data.substring(2);
+    trashList.forEach(function (t) { x = x.replace('//_//' + enc(t), ''); });
+    try { return dec(x); } catch (e) { return ''; }
+}
+
+var rezkaState = {
+    filmId: '',
+    favs: '',
+    isSerial: false,
+    voices: [],
+    seasons: [],
+    episodes: [],
+    voiceData: {}
+};
+
+function getRezkaHeaders() {
+    var host = getRezkaMirror();
+    var cookie = String(Storage.get(KEY_REZKA_COOKIE, '') || '').trim();
+    if (cookie.indexOf('PHPSESSID=') === -1) cookie = 'PHPSESSID=' + randomId(26) + (cookie ? '; ' + cookie : '');
+    var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+    return isAndroid ? {
+        'Origin': host,
+        'Referer': host + '/',
+        'User-Agent': BASE_UA,
+        'Cookie': cookie
+    } : {};
+}
+
+function getRezkaStream(element, call, error) {
+    if (element.stream) return call(element);
+    var host = getRezkaMirror();
+    var post = 'id=' + encodeURIComponent(rezkaState.filmId);
+    if (rezkaState.isSerial) {
+        post += '&translator_id=' + encodeURIComponent(element._rzTrId) +
+            '&season=' + encodeURIComponent(element._rzSeasonId) +
+            '&episode=' + encodeURIComponent(element._rzEpId) +
+            '&favs=' + encodeURIComponent(rezkaState.favs) + '&action=get_stream';
+    } else {
+        post += '&translator_id=' + encodeURIComponent(element._rzTrId) +
+            '&is_camrip=' + encodeURIComponent(element._rzCam || '0') +
+            '&is_ads=' + encodeURIComponent(element._rzAds || '0') +
+            '&is_director=' + encodeURIComponent(element._rzDir || '0') +
+            '&favs=' + encodeURIComponent(rezkaState.favs) + '&action=get_movie';
+    }
+
+    var net = new Lampa.Reguest();
+    net.timeout(10000);
+net["native"](host + '/ajax/get_cdn_series/?t=' + Date.now(), function (json) {
+if (destroyed) return;
+if (json && json.url) {
+var decoded = decodeRezkaStream(json.url);
+var parsed = parseZetflixPlaylistStr(decoded);
+var qMap = {};
+var z = 0;
+parsed.forEach(function (p) {
+var hlsLinks = p.links.filter(function (u) { return /.m3u8$/i.test(u); });
+qMap[p.label] = hlsLinks.length ? hlsLinks[z] : p.links[z];
+});
+var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+var pick = pickQuality(qMap, pref);
+if (!pick) return error();
+element.stream = pick.url;
+element.qualitys = qMap;
+call(element);
+} else error();
+}, function () {
+if (!destroyed) error();
+}, post, { withCredentials: true, headers: getRezkaHeaders() });
+networks.push(net);
+}
+function renderRezkaEpisodes() {
+    var mapped = [];
+    var z = 0;
+    if (rezkaState.isSerial) {
+        var activeVoice = rezkaState.voices[choice.voice] || rezkaState.voices[z];
+        var activeSeason = rezkaState.seasons[choice.season] || rezkaState.seasons[z];
+        if (!activeVoice || !activeSeason) return empty('Нет серий в HDrezka.');
+
+        rezkaState.episodes.forEach(function (ep, idx) {
+            if (ep.seasonId == activeSeason.id) {
+                mapped.push({
+                    vkId: 'rz_' + rezkaState.filmId + '_v' + activeVoice.id + '_s' + ep.seasonId + '_e' + ep.epId,
+                    season: parseInt(ep.seasonId, 10) || 1,
+                    episode: parseInt(ep.epId, 10) || (idx + 1),
+                    voiceStudio: activeVoice.name,
+                    voiceType: '',
+                    _rzTrId: activeVoice.id,
+                    _rzSeasonId: ep.seasonId,
+                    _rzEpId: ep.epId
+                });
+            }
+        });
+    } else {
+        rezkaState.voices.forEach(function (v) {
+            mapped.push({
+                vkId: 'rz_' + rezkaState.filmId + '_m' + v.id,
+                season: 1,
+                episode: 1,
+                voiceStudio: v.name,
+                voiceType: '',
+                _rzTrId: v.id,
+                _rzCam: v.cam,
+                _rzAds: v.ads,
+                _rzDir: v.dir
+            });
         });
     }
 
-    if (!imdb && !title) {
-        return empty('Нет названия для поиска в Kodik.');
-    }
-    tryWithToken(0, Boolean(imdb && !object.clarification));
+    extract = {
+        isSerial: rezkaState.isSerial,
+        titleName: rezkaState.title || '',
+        items: mapped,
+        seasons: rezkaState.isSerial ? rezkaState.seasons.map(function (s) { return parseInt(s.id, 10) || s.name; }) : [],
+        voices: rezkaState.voices.map(function (v) { return v.name; })
+    };
+    append(filtred());
 }
 
+function fetchRezkaVoiceEpisodes(call) {
+    if (!rezkaState.isSerial || !rezkaState.voices.length) return call();
+    var z = 0;
+    var vObj = rezkaState.voices[choice.voice] || rezkaState.voices[z];
+    if (rezkaState.voiceData[vObj.id]) {
+        rezkaState.seasons = rezkaState.voiceData[vObj.id].seasons;
+        rezkaState.episodes = rezkaState.voiceData[vObj.id].episodes;
+        return call();
+    }
+    var host = getRezkaMirror();
+    var post = 'id=' + encodeURIComponent(rezkaState.filmId) + '&translator_id=' + encodeURIComponent(vObj.id) + '&favs=' + encodeURIComponent(rezkaState.favs) + '&action=get_episodes';
+    var net = new Lampa.Reguest();
+    net.timeout(10000);
+    net["native"](host + '/ajax/get_cdn_series/?t=' + Date.now(), function (json) {
+        if (destroyed) return;
+        var sList = [], eList = [];
+        if (json && json.seasons) {
+            $('<ul>' + json.seasons + '</ul>').find('.b-simple_season__item').each(function () {
+                sList.push({ name: $(this).text().trim(), id: $(this).attr('data-tab_id') });
+            });
+        }
+        if (json && json.episodes) {
+            $('<div>' + json.episodes + '</div>').find('.b-simple_episode__item').each(function () {
+                eList.push({ name: $(this).text().trim(), seasonId: $(this).attr('data-season_id'), epId: $(this).attr('data-episode_id') });
+            });
+        }
+        rezkaState.voiceData[vObj.id] = { seasons: sList, episodes: eList };
+        rezkaState.seasons = sList;
+        rezkaState.episodes = eList;
+        call();
+    }, function () {
+        call();
+    }, post, { withCredentials: true, headers: getRezkaHeaders() });
+    networks.push(net);
+}
+
+function searchRezka(searchMovie) {
+    var title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
+    title = title.replace(/\s+\d{4}$/, '').trim();
+    if (!title) return empty('Нет названия для поиска в HDrezka.');
+
+    var host = getRezkaMirror();
+    var headers = getRezkaHeaders();
+
+    function loadRezkaPage(pageUrl) {
+        if (pageUrl.indexOf('http') !== 0) pageUrl = host + (pageUrl.charAt(0) === '/' ? '' : '/') + pageUrl;
+        var netP = new Lampa.Reguest();
+        netP.timeout(10000);
+        netP["native"](pageUrl, function (str) {
+            if (destroyed) return;
+            loading(false);
+            str = String(str || '').replace(/\n/g, '');
+            if (str.indexOf('id="loginForm"') !== -1 || str.indexOf('id="check-form"') !== -1) {
+                return empty('Требуется авторизация HDrezka (зайдите в Настройки → CDN).');
+            }
+
+            var one = 1, two = 2, three = 3, four = 4, five = 5;
+            var cdnSeries = str.match(/\.initCDNSeriesEvents\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,/);
+            var cdnMovie = str.match(/\.initCDNMoviesEvents\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,/);
+            var trMatch = str.match(/<h2>В переводе<\/h2>:<\/td>\s*(<td>.*?<\/td>)/);
+            var defVoiceName = trMatch ? $(trMatch[one]).text().trim() : 'Оригинал';
+
+            rezkaState = { filmId: '', favs: '', title: title, isSerial: false, voices: [], seasons: [], episodes: [], voiceData: {} };
+            var favsM = str.match(/<input type="hidden" id="ctrl_favs" value="([^"]*)"/);
+            if (favsM) rezkaState.favs = favsM[one];
+
+            var defVoice = null;
+            if (cdnSeries) {
+                rezkaState.isSerial = true;
+                rezkaState.filmId = cdnSeries[one];
+                defVoice = { name: defVoiceName, id: cdnSeries[two] };
+                rezkaState.seasons.push({ name: 'Сезон ' + cdnSeries[three], id: cdnSeries[three] });
+                rezkaState.episodes.push({ name: 'Серия ' + cdnSeries[four], seasonId: cdnSeries[three], epId: cdnSeries[four] });
+            } else if (cdnMovie) {
+                rezkaState.filmId = cdnMovie[one];
+                defVoice = { name: defVoiceName, id: cdnMovie[two], cam: cdnMovie[three], ads: cdnMovie[four], dir: cdnMovie[five] };
+            }
+
+            var voicesM = str.match(/(<ul id="translators-list".*?<\/ul>)/);
+            if (voicesM) {
+                $(voicesM[one]).find('.b-translator__item').each(function () {
+                    rezkaState.voices.push({
+                        name: ($(this).attr('title') || $(this).text() || '').trim(),
+                        id: $(this).attr('data-translator_id'),
+                        cam: $(this).attr('data-camrip'),
+                        ads: $(this).attr('data-ads'),
+                        dir: $(this).attr('data-director')
+                    });
+                });
+            }
+            if (!rezkaState.voices.length && defVoice) rezkaState.voices.push(defVoice);
+
+            if (rezkaState.isSerial) {
+                var sM = str.match(/(<ul id="simple-seasons-tabs".*?<\/ul>)/);
+                if (sM) {
+                    rezkaState.seasons = [];
+                    $(sM[one]).find('.b-simple_season__item').each(function () {
+                        rezkaState.seasons.push({ name: $(this).text().trim(), id: $(this).attr('data-tab_id') });
+                    });
+                }
+                var eM = str.match(/(<div id="simple-episodes-tabs".*?<\/div>)/);
+                if (eM) {
+                    rezkaState.episodes = [];
+                    $(eM[one]).find('.b-simple_episode__item').each(function () {
+                        rezkaState.episodes.push({ name: $(this).text().trim(), seasonId: $(this).attr('data-season_id'), epId: $(this).attr('data-episode_id') });
+                    });
+                }
+            }
+
+            if (!rezkaState.filmId) return empty('Плеер HDrezka не найден на странице.');
+            idKey = 'rezka:' + rezkaState.filmId;
+            fetchRezkaVoiceEpisodes(renderRezkaEpisodes);
+        }, function () {
+            if (!destroyed) empty('Страница HDrezka не ответила.');
+        }, false, { dataType: 'text', withCredentials: true, headers: headers });
+        networks.push(netP);
+    }
+
+    var netS = new Lampa.Reguest();
+    netS.timeout(10000);
+    netS["native"](host + '/engine/ajax/search.php', function (str) {
+        if (destroyed) return;
+        str = String(str || '').replace(/\n/g, '');
+        var links = str.match(/<li><a href=.*?<\/li>/g);
+        if (!links || !links.length) {
+            return empty('По запросу (' + title + ') в HDrezka нет результатов.');
+        }
+
+        var items = links.map(function (l) {
+            var li = $(l);
+            var a = $('a', li);
+            var enty = $('.enty', a).text().trim();
+            $('.enty, .rating', a).remove();
+            var alt = a.text().trim();
+            var ym = alt.match(/\b(\d{4})\b/);
+            var one = 1;
+            return { title: enty || alt, year: ym ? ym[one] : '', link: a.attr('href') || '' };
+        });
+
+        var z = 0;
+        if (items.length === 1) return loadRezkaPage(items[z].link);
+
+        reset();
+        buildFilter();
+        items.forEach(function (c) {
+            var folder = Lampa.Template.get('cdn_mod_folder', {
+                title: c.title,
+                quality: c.year || '----',
+                info: ''
+            });
+            folder.on('hover:enter', function () {
+                _this.activity.loader(true);
+                reset();
+                loadRezkaPage(c.link);
+            }).on('hover:focus', function (e) {
+                last = e.target;
+                scroll.update($(e.target), true);
+            });
+            scroll.append(folder);
+        });
+        loading(false);
+        _this.start(true);
+    }, function () {
+        if (!destroyed) empty('Поиск HDrezka не ответил (проверьте зеркало в настройках).');
+    }, 'q=' + encodeURIComponent(title), { dataType: 'text', withCredentials: true, headers: headers });
+    networks.push(netS);
+}
 function changeSource(newSource) {
     currentSource = newSource;
     Storage.set(KEY_SOURCE, currentSource);
@@ -1300,8 +1870,20 @@ this.search = function () {
         }
     }
 
-    if (currentSource === 'kodik') {
-        return searchKodik(searchMovie);
+    if (currentSource === 'filmix') {
+        return searchFilmix(searchMovie);
+    }
+
+    if (currentSource === 'rezka') {
+        return searchRezka(searchMovie);
+    }
+
+    if (currentSource === 'zetflix') {
+        return searchZetflix(searchMovie);
+    }
+
+    if (currentSource === 'animevost') {
+        return searchAnimevost(searchMovie);
     }
 
     if (currentSource === 'anilibria') {
@@ -1358,11 +1940,24 @@ this.search = function () {
                         choice.voice = b.index;
                         choice.voice_name = extract.voices[b.index];
                         closeFilter();
+                        if (currentSource === 'rezka') {
+                            _this.activity.loader(true);
+                            reset();
+                            return fetchRezkaVoiceEpisodes(renderRezkaEpisodes);
+                        }
                         append(filtred());
                     } else if (a.stype == 'season') {
                         choice.season = b.index;
-                        buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
                         closeFilter();
+                        if (currentSource === 'zetflix') {
+                            _this.activity.loader(true);
+                            reset();
+                            return searchZetflix(object.movie);
+                        }
+                        if (currentSource === 'rezka') {
+                            return renderRezkaEpisodes();
+                        }
+                        buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
                         append(filtred());
                     } else if (a.stype == 'quality') {
                         forcedQuality = b.key;
@@ -1514,41 +2109,31 @@ networks = null;
 
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
-            param: { name: KEY_KODIK_PROXY, type: 'trigger', default: true },
+            param: {
+                name: KEY_MIRROR_ZETFLIX,
+                type: 'input',
+                values: '',
+                default: 'https://' + 'hidxlglk.' + 'deploy.cx'
+            },
             field: {
-                name: 'Проксировать Kodik',
-                description: 'Использовать резервный прокси при блокировке Kodik в РФ'
+                name: 'Зеркало Zetflix',
+                description: 'Домен ретранслятора Zetflix (по умолчанию https://hidxlglk.deploy.cx)'
             }
         });
 
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
             param: {
-                name: KEY_MIRROR_KODIK,
+                name: KEY_MIRROR_ANIMEVOST,
                 type: 'input',
                 values: '',
-                default: 'https://' + 'kodik-api.com'
+                default: 'https://' + 'api.animevost.org'
             },
             field: {
-                name: 'Зеркало Kodik API',
-                description: 'Домен API Kodik (по умолчанию https://kodik-api.com)'
+                name: 'Зеркало AnimeVost',
+                description: 'Домен API AnimeVost (по умолчанию https://animevost.org)'
             }
         });
-		
-		        Lampa.SettingsApi.addParam({
-            component: 'lordfilm',
-            param: {
-                name: KEY_KODIK_TOKEN,
-                type: 'input',
-                values: '',
-                default: 'b7cc4293ed475c4ad1fd599d114f4435'
-            },
-            field: {
-                name: 'Токен Kodik API',
-                description: 'Публичный или собственный токен доступа к API Kodik'
-            }
-        });
-
 
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
@@ -1589,6 +2174,142 @@ networks = null;
             field: {
                 name: 'Зеркало Shikimori',
                 description: 'Зеркало сработает, если оно поддерживает стандартный REST API /api/animes?search (например, shikimori.one, shikimori.me)'
+            }
+        });
+
+        // --- Настройки HDrezka ---
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: { name: KEY_REZKA_MIRROR, type: 'input', values: '', default: 'https://' + 'kvk.zone' },
+            field: { name: 'Зеркало HDrezka', description: 'Рабочее зеркало HDrezka (по умолчанию https://kvk.zone)' }
+        });
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: { name: KEY_REZKA_NAME, type: 'input', values: '', default: '' },
+            field: { name: 'Логин или email для HDrezka' }
+        });
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: { name: KEY_REZKA_PASS, type: 'input', values: '', default: '' },
+            field: { name: 'Пароль для HDrezka' }
+        });
+        var rezkaCookieParam = {};
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: { name: KEY_REZKA_COOKIE, type: 'input', values: '', default: '' },
+            field: { name: 'Куки для HDrezka', description: 'Заполняются автоматически кнопкой ниже или вручную' },
+            onRender: function (item) { rezkaCookieParam = item; }
+        });
+        var rezkaFillBtn = {};
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: { name: 'cdn_rezka_fill_cookie', type: 'button' },
+            field: { name: 'Заполнить куки для HDrezka', description: 'Авторизоваться по логину/паролю и сохранить куки' },
+            onRender: function (item) {
+                rezkaFillBtn = item;
+                item.append('<div class="settings-param__status"></div>');
+            },
+            onChange: function () {
+                var st = $('.settings-param__status', rezkaFillBtn).removeClass('active error wait').addClass('wait');
+                var host = getRezkaMirror();
+                var post = 'login_name=' + encodeURIComponent(Storage.get(KEY_REZKA_NAME, '')) +
+                    '&login_password=' + encodeURIComponent(Storage.get(KEY_REZKA_PASS, '')) + '&login_not_save=0';
+                var net = new Lampa.Reguest();
+                net.timeout(8000);
+                net["native"](host + '/ajax/login/', function (res) {
+                    var body = res && res.body ? res.body : res;
+                    if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
+                    if (!body || !body.success) {
+                        st.removeClass('active error wait').addClass('error');
+                        if (body && body.message) Noty.show(body.message);
+                        return;
+                    }
+                    var setCookies = res && res.headers && res.headers['set-cookie'];
+                    if (setCookies && setCookies.forEach) {
+                        var ck = [];
+                        setCookies.forEach(function (p) {
+                            var z = 0;
+                            var kv = p.split(';')[z].trim();
+                            if (kv && kv.indexOf('deleted') === -1 && kv.indexOf('PHPSESSID=') !== 0) ck.push(kv);
+                        });
+                        if (ck.length) Storage.set(KEY_REZKA_COOKIE, ck.join('; '));
+                    }
+                    st.removeClass('active error wait').addClass('active');
+                    Noty.show('HDrezka: вход выполнен успешно');
+                    if (Lampa.Params && rezkaCookieParam.length) Lampa.Params.update(rezkaCookieParam, [], null);
+                }, function () {
+                    st.removeClass('active error wait').addClass('error');
+                    Noty.show('HDrezka: ошибка соединения с зеркалом');
+                }, post, { headers: { 'User-Agent': BASE_UA }, returnHeaders: true, withCredentials: true });
+            }
+        });
+
+        // --- Настройки Filmix ---
+        var filmixTokenParam = {};
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: { name: KEY_FILMIX_TOKEN, type: 'input', values: '', default: '' },
+            field: { name: 'Токен от Filmix', description: 'Сохраняется автоматически при привязке устройства ниже' },
+            onRender: function (item) { filmixTokenParam = item; }
+        });
+        var filmixPingTimer = null;
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: { name: 'cdn_filmix_add_device', type: 'button' },
+            field: { name: 'Добавить устройство на Filmix', description: 'Получить код для ввода на filmix.gg/consoles' },
+            onChange: function () {
+                var userCode = '';
+                var userToken = '';
+                var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+                var headers = isAndroid ? { 'User-Agent': FILMIX_UA } : {};
+                var modal = $('<div><div class="broadcast__text">Введите код на странице ' + FILMIX_SITE_HOST + '/consoles в вашем аккаунте!</div><div class="broadcast__device selector" style="text-align: center">Ожидаем код...</div><br><div class="broadcast__scan"><div></div></div></div>');
+
+                Lampa.Modal.open({
+                    title: 'Filmix',
+                    html: modal,
+                    onBack: function () {
+                        clearInterval(filmixPingTimer);
+                        Lampa.Modal.close();
+                        Lampa.Controller.toggle('settings_component');
+                    },
+                    onSelect: function () {
+                        if (userCode && Lampa.Utils && Lampa.Utils.copyTextToClipboard) {
+                            Lampa.Utils.copyTextToClipboard(userCode, function () { Noty.show('Код скопирован'); }, function () { });
+                        }
+                    }
+                });
+
+                var net = new Lampa.Reguest();
+                net.timeout(10000);
+                net["native"](FILMIX_APP_HOST + '/api/v2/token_request' + filmixQueryParams(filmixState.devId, ''), function (found) {
+                    if (found && found.status == 'ok') {
+                        userToken = found.code;
+                        userCode = found.user_code;
+                        modal.find('.selector').text(userCode);
+
+                        filmixPingTimer = setInterval(function () {
+                            var netCheck = new Lampa.Reguest();
+                            netCheck.timeout(8000);
+                            netCheck["native"](FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, userToken), function (prof) {
+                                if (prof && prof.user_data && prof.user_data.login) {
+                                    clearInterval(filmixPingTimer);
+                                    Storage.set(KEY_FILMIX_TOKEN, userToken);
+                                    filmixState.checked = false;
+                                    Lampa.Modal.close();
+                                    Noty.show('Filmix авторизован: ' + prof.user_data.login);
+                                    if (Lampa.Params && filmixTokenParam.length) Lampa.Params.update(filmixTokenParam, [], null);
+                                    Lampa.Controller.toggle('settings_component');
+                                }
+                            }, function () { }, false, { headers: headers });
+                        }, 5000);
+                    } else {
+                        modal.find('.selector').text('Ошибка получения кода');
+                        modal.find('.broadcast__scan').remove();
+                    }
+                }, function () {
+                    modal.find('.selector').text('Ошибка сети Filmix');
+                    modal.find('.broadcast__scan').remove();
+                }, false, { headers: headers });
             }
         });
     }
