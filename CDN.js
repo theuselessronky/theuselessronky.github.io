@@ -9,7 +9,6 @@
 
     var KEY_BTN = 'lordfilm_button';        // кнопка на карточке
     var KEY_QUALITY = 'lordfilm_quality';   // предпочитаемое качество
-    var KEY_LAST = 'lordfilm_last';         // последние просмотренные серии
     var KEY_SOURCE = 'lordfilm_source';     // выбранный источник (lordfilm / anixart)
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
@@ -20,8 +19,8 @@
     var ANIXART_MIRROR = 'https://' + 'anixart.site';
 
     function ensureTemplates() {
-        if (!Lampa.Template.get('lordfilm_mod_item', {}, true)) {
-            Lampa.Template.add('lordfilm_mod_item',
+        if (!Lampa.Template.get('cdn_mod_item', {}, true)) {
+            Lampa.Template.add('cdn_mod_item',
                 '<div class="online selector">' +
                 '  <div class="online__body">' +
                 '    <div style="position: absolute;left: 0;top: -0.3em;width: 2.4em;height: 2.4em">' +
@@ -38,22 +37,6 @@
         }
     }
 
-    // Приоритеты озвучек — таблица из оригинального плеера LordFilm
-    var VOICE_WEIGHTS = {
-        'dragon money studio': 16,
-        'voice studio': 15,
-        'cvh production': 14,
-        'soundmasters': 13,
-        'alexfilm': 12,
-        'дубляж': 10,
-        'red head sound': 9,
-        'lostfilm': 8,
-        'hdrezka': 7,
-        'tvshows': 6,
-        'anistar': -1,
-        'субтитры': -2
-    };
-
     // ------------------------------------------------------------------
     // Утилиты
     // ------------------------------------------------------------------
@@ -65,12 +48,6 @@
 
     function norm(s) {
         return (s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]/g, '');
-    }
-
-    function yearOf(card) {
-        var d = card.release_date || card.first_air_date || '';
-        var y = parseInt((d + '').slice(0, 4), 10);
-        return isNaN(y) ? 0 : y;
     }
 
     function isSerialCard(card) {
@@ -106,30 +83,6 @@
         return net;
     }
 
-    /**
-     * each с ограничением параллельности (ES5, без Promise).
-     * worker(item, done) обязан вызвать done() ровно один раз.
-     * done рвёт синхронную цепочку через setTimeout — иначе синхронный
-     * worker (кэш Reguest) может сложить стек на длинных списках.
-     */
-    function eachLimit(arr, limit, worker, done) {
-        var i = 0, active = 0, finished = 0;
-        function next() {
-            if (finished >= arr.length) return done();
-            while (active < limit && i < arr.length) {
-                (function (item) {
-                    active++;
-                    worker(item, function () {
-                        active--; finished++;
-                        setTimeout(next, 0);
-                    });
-                })(arr[i++]);
-            }
-        }
-        if (!arr.length) return done();
-        next();
-    }
-
     // ------------------------------------------------------------------
     // API LordFilm/cdnvideohub
     // ------------------------------------------------------------------
@@ -150,10 +103,11 @@
         return PLAPI + '/player/sv/video/' + encodeURIComponent(vkId);
     }
 
-    /** sources из /player/sv/video -> карта качеств Lampa */
+    /** sources из /player/sv/video -> карта качеств Lampa (HLS первым сверху) */
     function sourcesToQuality(src) {
         var q = {};
         if (!src) return q;
+        if (src.hlsUrl) q['HLS'] = src.hlsUrl;
         if (src.mpeg2kUrl) q['4K'] = src.mpeg2kUrl;
         else if (src.mpeg4kUrl) q['4K'] = src.mpeg4kUrl;
         if (src.mpegQhdUrl) q['1440p'] = src.mpegQhdUrl;
@@ -163,21 +117,20 @@
         if (src.mpegLowUrl) q['360p'] = src.mpegLowUrl;
         if (src.mpegLowestUrl) q['240p'] = src.mpegLowestUrl;
         if (src.mpegTinyUrl) q['144p'] = src.mpegTinyUrl;
-        if (src.hlsUrl) q['HLS'] = src.hlsUrl;
         return q;
     }
 
     /**
      * Выбор URL по предпочитаемому качеству.
-     * pref: 'auto' | 'uhd' | '1080' | '480' | '360'
+     * pref: 'auto' | 'hls' | 'uhd' | '1080' | '480' | '360'
      */
     function pickQuality(qualities, pref) {
         var order =
-            pref == 'uhd' ? ['4K', '1080p', '480p', '360p'] :
-            pref == '1080' ? ['1080p', '480p', '4K', '360p'] :
-            pref == '480' ? ['480p', '360p', '1080p'] :
-            pref == '360' ? ['360p', '480p', '240p', '1080p'] :
-            ['4K', '1080p', '480p', '360p', '240p', '144p', 'HLS'];
+            pref == 'uhd' ? ['4K', '1440p', '1080p', '720p', '480p', '360p', 'HLS'] :
+            pref == '1080' ? ['1080p', '720p', '480p', '4K', '360p', 'HLS'] :
+            pref == '480' ? ['480p', '360p', '720p', '1080p', 'HLS'] :
+            pref == '360' ? ['360p', '480p', '240p', '720p', '1080p', 'HLS'] :
+            ['HLS', '4K', '1440p', '1080p', '720p', '480p', '360p', '240p', '144p'];
         for (var i = 0; i < order.length; i++) {
             if (qualities[order[i]]) return { name: order[i], url: qualities[order[i]] };
         }
@@ -187,62 +140,11 @@
         return null;
     }
 
-    /** Вес озвучки: точное совпадение, потом по префиксу */
-    function voiceWeight(name) {
-        var n = norm(name);
-        if (!n) return 0;
-        if (VOICE_WEIGHTS[n] !== undefined) return VOICE_WEIGHTS[n];
-        for (var k in VOICE_WEIGHTS) {
-            if (n.indexOf(k) === 0) return VOICE_WEIGHTS[k];
-        }
-        return 0;
-    }
-
-    /** Лучший вариант озвучки из списка (по весу оригинального плеера) */
-    function bestVoice(items) {
-        var best = null, bw = -Infinity;
-        (items || []).forEach(function (it) {
-            var w = Math.max(voiceWeight(it.voiceStudio), voiceWeight(it.voiceType));
-            if (w > bw) { bw = w; best = it; }
-        });
-        return best;
-    }
-
     function voiceLabel(item) {
         var parts = [];
         if (item.voiceStudio) parts.push(item.voiceStudio);
         if (item.voiceType && norm(item.voiceType) != norm(item.voiceStudio)) parts.push(item.voiceType);
         return parts.join(' / ') || item.voiceType || 'Озвучка';
-    }
-
-    /**
-     * Плоский список серий -> сезоны.
-     * Возвращает [{season, episodes: [{episode, variants: [...], best}]}]
-     * с автоматической лучшей озвучкой на серию.
-     */
-    function groupSeasons(items) {
-        var smap = {};
-        (items || []).forEach(function (it) {
-            var s = it.season || 1, e = it.episode || 1;
-            if (!smap[s]) smap[s] = {};
-            if (!smap[s][e]) smap[s][e] = [];
-            smap[s][e].push(it);
-        });
-        var seasons = [];
-        for (var s in smap) {
-            var episodes = [];
-            for (var e in smap[s]) {
-                episodes.push({
-                    episode: parseInt(e, 10),
-                    variants: smap[s][e],
-                    best: bestVoice(smap[s][e])
-                });
-            }
-            episodes.sort(function (a, b) { return a.episode - b.episode; });
-            seasons.push({ season: parseInt(s, 10), episodes: episodes });
-        }
-        seasons.sort(function (a, b) { return a.season - b.season; });
-        return seasons;
     }
 
     // ------------------------------------------------------------------
@@ -431,7 +333,7 @@
 
         ensureTemplates();
         scroll.body().addClass('torrent-list');
-        scroll.minus(explorer.render().find('.explorer__files-head'));
+        scroll.minus(explorer.render(true).find('.explorer__files-head'));
 
         function sourceTitle(name) {
             var found = SOURCES.filter(function (s) { return s.name === name; })[0];
@@ -671,7 +573,7 @@ entries.forEach(function (entry) {
 var hash = fileHash(currentSource, idKey, entry.vkId);
 var view = Lampa.Timeline.view(hash);
 entry.timeline = view;
-var item = Lampa.Template.get('lordfilm_mod_item', entry);
+var item = Lampa.Template.get('cdn_mod_item', entry);
 item.append(Lampa.Timeline.render(view));
 if (Lampa.Timeline.details) {
 item.find('.online__quality').append(Lampa.Timeline.details(view, ' / '));
@@ -742,71 +644,84 @@ run();
         }
 
         this.create = function () {
-            filter.onSearch = function (value) {
-                Lampa.Activity.replace({
-                    url: '',
-                    title: 'LordFilm',
-                    component: 'lordfilm_online',
-                    movie: object.movie,
-                    search: value,
-                    search_one: value,
-                    search_two: value,
-                    clarification: true,
-                    page: 1
-                });
-            };
+            try {
+                filter.onSearch = function (value) {
+                    Lampa.Activity.replace({
+                        url: '',
+                        title: 'CDN',
+                        component: 'lordfilm_online',
+                        movie: object.movie,
+                        search: value,
+                        search_one: value,
+                        search_two: value,
+                        clarification: true,
+                        page: 1
+                    });
+                };
 
-            filter.onBack = function () { self.start(); };
-            filter.onSelect = function (type, a, b) {
-                if (type === 'filter') {
-                    if (a.reset) {
-                        choice = { season: 0, voice: 0, voice_name: '' };
-                        if (extract.items.length) {
+                filter.onBack = function () { self.start(); };
+                filter.onSelect = function (type, a, b) {
+                    if (type === 'filter') {
+                        if (a.reset) {
+                            choice = { season: 0, voice: 0, voice_name: '' };
+                            if (extract.items.length) {
+                                buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
+                                renderList();
+                            }
+                            closeFilter();
+                        } else if (a.stype === 'source') {
+                            changeSource(SOURCES[b.index].name);
+                        } else if (a.stype === 'voice') {
+                            choice.voice = b.index;
+                            choice.voice_name = extract.voices[b.index];
+                            closeFilter();
+                            renderList();
+                        } else if (a.stype === 'season') {
+                            choice.season = b.index;
                             buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
+                            closeFilter();
                             renderList();
                         }
-                        closeFilter();
-                    } else if (a.stype === 'source') {
-                        changeSource(SOURCES[b.index].name);
-                    } else if (a.stype === 'voice') {
-                        choice.voice = b.index;
-                        choice.voice_name = extract.voices[b.index];
-                        closeFilter();
-                        renderList();
-                    } else if (a.stype === 'season') {
-                        choice.season = b.index;
-                        buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
-                        closeFilter();
-                        renderList();
+                    } else if (type === 'sort') {
+                        changeSource(a.source);
                     }
-                } else if (type === 'sort') {
-                    changeSource(a.source);
+                };
+
+                updateFilterUI();
+                var fRender = filter.render(true);
+                if (fRender.find('.filter--sort span').length) {
+                    fRender.find('.filter--sort span').text(Lampa.Lang.translate('online_mod_balanser') || 'Источник');
                 }
-            };
-
-            updateFilterUI();
-            if (filter.render().find('.filter--sort span').length) {
-                filter.render().find('.filter--sort span').text(Lampa.Lang.translate('online_mod_balanser') || 'Источник');
+                explorer.appendHead(fRender);
+                explorer.appendFiles(scroll.render(true));
+            } catch (err) {
+                console.error('CDN Plugin create error:', err);
+                scroll.append($('<div style="padding:2em;color:#ff6b6b;">Ошибка инициализации CDN: ' + (err && err.message ? err.message : err) + '</div>'));
+                explorer.appendFiles(scroll.render(true));
             }
-            explorer.appendHead(filter.render());
-            explorer.appendFiles(scroll.render());
 
-            return this.render();
+            return this.render(true);
         };
 
         this.start = function () {
-            if (Lampa.Activity.active().activity !== this.activity) return;
+            try {
+                var active = Lampa.Activity.active();
+                if (active && active.activity && this.activity && active.activity !== this.activity) return;
+            } catch (e) { }
 
             if (!initialized) {
                 initialized = true;
                 run();
             }
 
-            Lampa.Background.immediately(Lampa.Utils.cardImgBackground(object.movie));
+            try {
+                if (object.movie) Lampa.Background.immediately(Lampa.Utils.cardImgBackground(object.movie));
+            } catch (e) { }
+
             Lampa.Controller.add('content', {
                 toggle: function () {
-                    Lampa.Controller.collectionSet(scroll.render(), explorer.render());
-                    Lampa.Controller.collectionFocus(last || false, scroll.render());
+                    Lampa.Controller.collectionSet(scroll.render(true), explorer.render(true));
+                    Lampa.Controller.collectionFocus(last || false, scroll.render(true));
                 },
                 up: function () {
                     if (navigator_can('up')) navigator_move('up');
@@ -850,9 +765,9 @@ networks = null;
     // ------------------------------------------------------------------
 
     var BUTTON_HTML =
-        '<div class="full-start__button selector view--online lordfilm--button" data-subtitle="кино с LordFilm">' +
-        '  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v12h14V6H5zm4 2.5 6 3.5-6 3.5v-7z"/></svg>' +
-        '  <span>LordFilm</span>' +
+        '<div class="full-start__button selector view--online lordfilm--button" data-subtitle="кино и аниме CDN">' +
+        '  <svg xmlns="http://w3.org" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v12h14V6H5zm4 2.5 6 3.5-6 3.5v-7z"/></svg>' +
+        '  <span>CDN</span>' +
         '</div>';
 
     function openLordFilm(movie) {
@@ -860,7 +775,7 @@ networks = null;
         Lampa.Component.add('lordfilm_online', component);
         Lampa.Activity.push({
             url: '',
-            title: 'LordFilm',
+            title: 'CDN',
             component: 'lordfilm_online',
             movie: movie,
             search: title,
@@ -898,7 +813,7 @@ networks = null;
     function registerSettings() {
         Lampa.SettingsApi.addComponent({
             component: 'lordfilm',
-            name: 'LordFilm',
+            name: 'CDN',
             icon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm5 4.5 6 3.5-6 3.5v-7z"/></svg>'
         });
 
@@ -906,7 +821,7 @@ networks = null;
             component: 'lordfilm',
             param: { name: KEY_BTN, type: 'trigger', default: true },
             field: {
-                name: 'Кнопка «LordFilm» на карточке',
+                name: 'Кнопка «CDN» на карточке',
                 description: 'Показывать кнопку рядом с торрентами'
             }
         });
@@ -916,7 +831,7 @@ networks = null;
             param: {
                 name: KEY_QUALITY, type: 'select', default: 'auto',
                 values: {
-                    'auto': 'Авто (лучшее)',
+                    'auto': 'Авто (HLS / лучшее)',
                     'uhd': '4K/UHD',
                     '1080': '1080p',
                     '480': '480p',
@@ -925,7 +840,7 @@ networks = null;
             },
             field: {
                 name: 'Предпочитаемое качество',
-                description: '4K есть не у всех фильмов; если выбранного нет — берётся ближайшее'
+                description: 'В режиме Авто сначала выбирается HLS; если его нет — максимальное разрешение'
             }
         });
     }
