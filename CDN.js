@@ -716,62 +716,57 @@ if (!destroyed) empty(sourceTitle(currentSource) + ': ' + (err || 'не найд
 }, networks);
 };
         this.create = function () {
-            console.warn('=== [CDN PLUGIN] COMPONENT CREATE START ===');
-            try {
-                if (this.activity && this.activity.loader) this.activity.loader(true);
+            this.activity.loader(true);
 
-                filter.onSearch = function (value) {
-                    Lampa.Activity.replace({
-                        search: value,
-                        search_date: '',
-                        clarification: true
-                    });
-                };
-                filter.onBack = function () {
-                    _this.start();
-                };
-                filter.onSelect = function (type, a, b) {
-                    if (type === 'filter') {
-                        if (a.reset) {
-                            choice = { season: 0, voice: 0, voice_name: '' };
-                            forcedQuality = '';
-                            if (extract.items.length) {
-                                buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
-                                append(filtred());
-                            }
-                            closeFilter();
-                        } else if (a.stype === 'source') {
-                            changeSource(SOURCES[b.index].name);
-                        } else if (a.stype === 'voice') {
-                            choice.voice = b.index;
-                            choice.voice_name = extract.voices[b.index];
-                            closeFilter();
-                            append(filtred());
-                        } else if (a.stype === 'season') {
-                            choice.season = b.index;
+            filter.onSearch = function (value) {
+                Lampa.Activity.replace({
+                    search: value,
+                    search_date: '',
+                    clarification: true
+                });
+            };
+
+            filter.onBack = function () {
+                _this.start();
+            };
+
+            filter.onSelect = function (type, a, b) {
+                if (type == 'filter') {
+                    if (a.reset) {
+                        choice = { season: 0, voice: 0, voice_name: '' };
+                        forcedQuality = '';
+                        if (extract.items.length) {
                             buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
-                            closeFilter();
                             append(filtred());
-                        } else if (a.stype === 'quality') {
-                            forcedQuality = b.key;
-                            buildFilter();
-                            closeFilter();
                         }
-                    } else if (type === 'sort') {
-                        changeSource(a.source);
+                        closeFilter();
+                    } else if (a.stype == 'source') {
+                        changeSource(SOURCES[b.index].name);
+                    } else if (a.stype == 'voice') {
+                        choice.voice = b.index;
+                        choice.voice_name = extract.voices[b.index];
+                        closeFilter();
+                        append(filtred());
+                    } else if (a.stype == 'season') {
+                        choice.season = b.index;
+                        buildExtract({ isSerial: extract.isSerial, titleName: extract.titleName, items: extract.items });
+                        closeFilter();
+                        append(filtred());
+                    } else if (a.stype == 'quality') {
+                        forcedQuality = b.key;
+                        buildFilter();
+                        closeFilter();
                     }
-                };
+                } else if (type == 'sort') {
+                    changeSource(a.source);
+                }
+            };
 
-                filter.render().find('.filter--sort span').text(Lampa.Lang.translate('online_mod_balanser') || 'Источник');
-                files.appendHead(filter.render());
-                files.appendFiles(scroll.render());
+            filter.render().find('.filter--sort span').text('Источник');
+            files.appendHead(filter.render());
+            files.appendFiles(scroll.render());
 
-                setTimeout(function () {
-                    if (!destroyed) _this.search();
-                }, 50);
-            } catch (e) {
-                console.error('=== [CDN PLUGIN] CREATE ERROR ===', e);
-            }
+            this.search();
             return this.render();
         };
 
@@ -835,16 +830,20 @@ networks = null;
         '</div>';
 
     function openLordFilm(movie) {
-        console.warn('=== [CDN PLUGIN] НАЖАТА КНОПКА CDN ===', movie && (movie.title || movie.name));
-        var title = movie.title || movie.name || '';
+        var card = Object.assign({}, movie);
+        if (!card.title) card.title = card.name || '';
+        if (!card.original_title) card.original_title = card.original_name || card.title;
+
+        ensureTemplates();
+        Lampa.Component.add('cdn_online', component);
         Lampa.Activity.push({
             url: '',
             title: 'CDN',
             component: 'cdn_online',
-            movie: movie,
-            search: title,
-            search_one: title,
-            search_two: movie.original_title || movie.original_name || title,
+            search: card.title,
+            search_one: card.title,
+            search_two: card.original_title,
+            movie: card,
             page: 1
         });
     }
