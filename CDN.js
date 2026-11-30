@@ -12,19 +12,45 @@
     var Storage = Lampa.Storage;
     var Noty = Lampa.Noty;
 
-    var KEY_BTN = 'lordfilm_button';        // кнопка на карточке
     var KEY_QUALITY = 'lordfilm_quality';   // предпочитаемое качество
-    var KEY_SOURCE = 'lordfilm_source';     // выбранный источник (lordfilm / anixart)
+    var KEY_SOURCE = 'lordfilm_source';     // выбранный источник
+    var KEY_KODIK_PROXY = 'cdn_kodik_proxy';
+    var KEY_MIRROR_KODIK = 'cdn_mirror_kodik';
+    var KEY_MIRROR_ANILIBRIA = 'cdn_mirror_anilibria';
+    var KEY_MIRROR_LORDFILM = 'cdn_mirror_lordfilm';
+    var KEY_MIRROR_SHIKIMORI = 'cdn_mirror_shikimori';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
-    var ANILIBRIA_API = 'https://' + 'api.anilibria.app' + '/api/v1';
-    var KODIK_API = 'https://' + 'kodikapi.com';
     var KODIK_TOKEN = '447d179e875efe44217f20d1ee2146be';
+    var KODIK_PROXY_URL = 'https://' + 'cors.nb557.workers.dev/';
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
-    var PUB_ANIMEGO = 1103;                 // fallback publisher id AnimeGO
+    var PUB_SHIKIMORI = 3058;               // publisher id Shikimori
     var PUB = PUB_LORDFILM;
-    var MIRROR = 'https://' + 'lordfilm-baza.info';
-    var ANIMEGO_MIRROR = 'https://' + 'animego.me';
+
+    function cleanBaseUrl(u, dft) {
+        var val = String(u || '').trim().replace(/\/+$/, '');
+        if (!val) return dft;
+        if (val.indexOf('http') !== 0) val = 'https://' + val;
+        return val;
+    }
+
+    function getKodikApi() {
+        return cleanBaseUrl(Storage.get(KEY_MIRROR_KODIK, ''), 'https://' + 'kodik-api.com');
+    }
+
+    function getAnilibriaApi() {
+        var base = cleanBaseUrl(Storage.get(KEY_MIRROR_ANILIBRIA, ''), 'https://' + 'api.anilibria.app');
+        return base.indexOf('/api/v1') !== -1 ? base : base + '/api/v1';
+    }
+
+    function getShikimoriApi() {
+        var base = cleanBaseUrl(Storage.get(KEY_MIRROR_SHIKIMORI, ''), 'https://' + 'shikimori.io');
+        return base.indexOf('/api') !== -1 ? base : base + '/api';
+    }
+
+    function getLordfilmMirror() {
+        return cleanBaseUrl(Storage.get(KEY_MIRROR_LORDFILM, ''), 'https://' + 'lordfilm-baza.info');
+    }
 
     function ensureTemplates() {
         Lampa.Template.add('cdn_mod_item',
@@ -215,39 +241,71 @@
      * call({url, idKey}) — готовый URL плейлиста и ключ для таймлайна.
      */
     function resolvePlaylist(card, sourceName, call, error, networks) {
-        var isAnimeGo = sourceName === 'animego';
-        var activePub = isAnimeGo ? PUB_ANIMEGO : PUB_LORDFILM;
-        var activeMirror = isAnimeGo ? ANIMEGO_MIRROR : MIRROR;
+        var isShiki = sourceName === 'shikimori';
+        var activePub = isShiki ? PUB_SHIKIMORI : PUB_LORDFILM;
+        var activeMirror = getLordfilmMirror();
+
+        if (isShiki) {
+            var qTitle = card._priorityQuery || card.title || card.name || card.original_title || card.original_name || '';
+            qTitle = qTitle.replace(/\s+\d{4}$/, '').trim();
+            if (!qTitle) return error && error('нет названия для поиска');
+
+            var wantNames = [card.title, card.name, card.original_title, card.original_name].filter(Boolean).map(norm);
+            var shikiUrl = getShikimoriApi() + '/animes?search=' + encodeURIComponent(qTitle) + '&limit=10';
+
+            var netShiki = getJson(shikiUrl, function (list) {
+                if (!list || !(list instanceof Array) || !list.length) {
+                    return error && error('на Shikimori не найдено');
+                }
+                var matched = list.filter(function (a) {
+                    var r = norm(a.russian);
+                    var n = norm(a.name);
+                    return wantNames.some(function (w) {
+                        return (r && r === w) || (n && n === w);
+                    });
+                });
+                var z = 0;
+                var picked = matched.length ? matched[z] : list[z];
+                if (!picked || !picked.id) return error && error('на Shikimori не найдено');
+
+                call({
+                    url: playlistUrlAggr(picked.id, 'mali', PUB_SHIKIMORI),
+                    idKey: 'mali:' + picked.id
+                });
+            }, function () {
+                error && error('API Shikimori не ответил');
+            }, 6000);
+            if (networks) networks.push(netShiki);
+            return;
+        }
 
         // Для LordFilm пробуем сначала прямой IMDB
-        if (!isAnimeGo) {
-            var imdb = String(card.imdb_id || '').replace(/^tt0*/, '');
-            if (imdb) return call({ url: playlistUrlImdb(imdb, activePub), idKey: 'imdb:' + imdb });
+        var imdb = String(card.imdb_id || '').replace(/^tt0*/, '');
+        if (imdb) return call({ url: playlistUrlImdb(imdb, activePub), idKey: 'imdb:' + imdb });
 
-            if (card.source == 'tmdb' && card.id && Lampa.TMDB && Lampa.TMDB.external_imdb_id) {
-                try {
-                    var tmdbDone = false;
-                    var tmdbTimer = setTimeout(function () {
-                        if (!tmdbDone) {
-                            tmdbDone = true;
-                            mirrorFallback();
-                        }
-                    }, 3000);
-
-                    Lampa.TMDB.external_imdb_id({
-                        type: isSerialCard(card) ? 'tv' : 'movie',
-                        id: card.id
-                    }, function (id) {
-                        if (tmdbDone) return;
+        if (card.source == 'tmdb' && card.id && Lampa.TMDB && Lampa.TMDB.external_imdb_id) {
+            try {
+                var tmdbDone = false;
+                var tmdbTimer = setTimeout(function () {
+                    if (!tmdbDone) {
                         tmdbDone = true;
-                        clearTimeout(tmdbTimer);
-                        id = String(id || '').replace(/^tt0*/, '');
-                        if (id) return call({ url: playlistUrlImdb(id, activePub), idKey: 'imdb:' + id });
                         mirrorFallback();
-                    });
-                    return;
-                } catch (e) { }
-            }
+                    }
+                }, 3000);
+
+                Lampa.TMDB.external_imdb_id({
+                    type: isSerialCard(card) ? 'tv' : 'movie',
+                    id: card.id
+                }, function (id) {
+                    if (tmdbDone) return;
+                    tmdbDone = true;
+                    clearTimeout(tmdbTimer);
+                    id = String(id || '').replace(/^tt0*/, '');
+                    if (id) return call({ url: playlistUrlImdb(id, activePub), idKey: 'imdb:' + id });
+                    mirrorFallback();
+                });
+                return;
+            } catch (e) { }
         }
 
         mirrorFallback();
@@ -313,50 +371,7 @@
             startSearch();
 
             function tryQuery(i) {
-                if (i >= attempts.length) return error && error(Lampa.Lang.translate('online_mod_query_start') + ' (' + (attempts[0] || '') + ') ' + Lampa.Lang.translate('online_mod_query_end'));
-
-                if (isAnimeGo) {
-                    var agoSearchUrl = activeMirror + '/search/anime?q=' + encodeURIComponent(attempts[i]);
-                    var netAgo = getText(agoSearchUrl, function (html) {
-                        var agoIds = [];
-                        var reAgo = /href="\/anime\/[^"#?]+-(\d+)"/gi, mAgo;
-                        while ((mAgo = reAgo.exec(html)) && agoIds.length < 3) {
-                            if (agoIds.indexOf(mAgo[1]) === -1) agoIds.push(mAgo[1]);
-                        }
-                        if (!agoIds.length) return tryQuery(i + 1);
-
-                        (function tryAgoPlayer(pIdx) {
-                            if (pIdx >= agoIds.length) return tryQuery(i + 1);
-                            var playerAjaxUrl = activeMirror + '/player/' + agoIds[pIdx];
-                            var netPl = new Lampa.Reguest();
-                            netPl.timeout(4500);
-                            netPl.silent(playerAjaxUrl, function (pHtml) {
-                                var titleId = (/data-title-id="\s*(\d+)\s*"/.exec(pHtml) || [])[1];
-                                var pub = (/data-publisher-id="\s*(\d+)\s*"/.exec(pHtml) || [])[1];
-                                var aggr = (/data-aggregator="\s*([a-z0-9_-]+)\s*"/i.exec(pHtml) || [])[1];
-                                if (titleId) {
-                                    var finalAggr = aggr || 'mali';
-                                    var finalPub = pub || activePub;
-                                    return call({
-                                        url: playlistUrlAggr(titleId, finalAggr, finalPub),
-                                        idKey: finalAggr + ':' + titleId
-                                    });
-                                }
-                                tryAgoPlayer(pIdx + 1);
-                            }, function () {
-                                tryAgoPlayer(pIdx + 1);
-                            }, false, {
-                                dataType: 'text',
-                                headers: { 'X-Requested-With': 'XMLHttpRequest' }
-                            });
-                            if (networks) networks.push(netPl);
-                        })(0);
-                    }, function () {
-                        error && error('Источник ' + activeMirror + ' не отвечает.');
-                    }, false, 4500);
-                    if (networks) networks.push(netAgo);
-                    return;
-                }
+                if (i >= attempts.length) return error && error(Lampa.Lang.translate('online_mod_query_start') + ' (' + (attempts || '') + ') ' + Lampa.Lang.translate('online_mod_query_end'));
 
                 var net = getText(activeMirror + '/index.php?do=search', function (html) {
                     var links = extractPageLinks(html);
@@ -457,7 +472,7 @@
             { name: 'kodik', title: 'Kodik' },
             { name: 'anilibria', title: 'AniLibria' },
             { name: 'lordfilm', title: 'LordFilm' },
-            { name: 'animego', title: 'AnimeGO' }
+            { name: 'shikimori', title: 'Shikimori' }
         ];
 
         var currentSource = Storage.get(KEY_SOURCE, 'kodik');
@@ -804,7 +819,7 @@ _this.start(true);
 }
 
 function loadAnilibriaRelease(releaseId, fallbackTitle) {
-    var relUrl = ANILIBRIA_API + '/anime/releases/' + encodeURIComponent(releaseId);
+    var relUrl = getAnilibriaApi() + '/anime/releases/' + encodeURIComponent(releaseId);
     var netRel = getJson(relUrl, function (rel) {
         if (destroyed) return;
         loading(false);
@@ -956,7 +971,7 @@ function searchAnilibria(searchMovie) {
     if (searchMovie.original_title) orig_titles.push(searchMovie.original_title);
     if (searchMovie.original_name) orig_titles.push(searchMovie.original_name);
 
-    var url = ANILIBRIA_API + '/app/search/releases?query=' + encodeURIComponent(select_title);
+var url = getAnilibriaApi() + '/app/search/releases?query=' + encodeURIComponent(select_title);
     var net = getJson(url, function (items) {
         if (destroyed) return;
         if (items && items.length && items.forEach) {
@@ -1029,81 +1044,102 @@ function decodeKodikUrl(str) {
     }
 }
 
+function kodikProxyWrap(url) {
+    return KODIK_PROXY_URL + encodeURIComponent(url);
+}
+
 function getKodikStream(element, call, error) {
     if (element.stream) return call(element);
     var link = element._kodikLink;
     if (!link) return error('нет ссылки Kodik');
     if (link.indexOf('//') === 0) link = 'https:' + link;
 
-    var net = getText(link, function (html) {
-        if (destroyed) return;
-        var idx = 1;
-        var urlParamsMatch = /var\s+urlParams\s*=\s*'([^']+)'/.exec(html);
-        var typeMatch = /videoInfo\.type\s*=\s*'([^']+)'/.exec(html);
-        var hashMatch = /videoInfo\.hash\s*=\s*'([^']+)'/.exec(html);
-        var idMatch = /videoInfo\.id\s*=\s*'([^']+)'/.exec(html);
+    var useProxy = flagOn(KEY_KODIK_PROXY, true);
 
-        if (!typeMatch || !hashMatch || !idMatch) return error('не найдены параметры плеера');
-
-        var domainMatch = link.match(/^https?:\/\/([^\/]+)/);
-        var domain = domainMatch ? domainMatch[idx] : 'kodik.info';
-        var apiPost = 'https://' + domain + '/ftor';
-        var postData = 'type=' + encodeURIComponent(typeMatch[idx]) +
-            '&hash=' + encodeURIComponent(hashMatch[idx]) +
-            '&id=' + encodeURIComponent(idMatch[idx]);
-
-        if (urlParamsMatch) {
-            try {
-                var up = JSON.parse(urlParamsMatch[idx]);
-                if (up.d) postData += '&d=' + encodeURIComponent(up.d);
-                if (up.d_sign) postData += '&d_sign=' + encodeURIComponent(up.d_sign);
-                if (up.pd) postData += '&pd=' + encodeURIComponent(up.pd);
-                if (up.pd_sign) postData += '&pd_sign=' + encodeURIComponent(up.pd_sign);
-                if (up.ref) postData += '&ref=' + encodeURIComponent(up.ref);
-                if (up.ref_sign) postData += '&ref_sign=' + encodeURIComponent(up.ref_sign);
-            } catch (e) { }
-        }
-
-        var netFtor = new Lampa.Reguest();
-        netFtor.timeout(10000);
-        netFtor.silent(apiPost, function (res) {
+    function fetchPage(targetUrl, allowProxyRetry) {
+        var net = getText(targetUrl, function (html) {
             if (destroyed) return;
-            var links = res && res.links;
-            if (!links) return error('пустые ссылки Kodik');
-            var z = 0;
-            var qMap = {};
-            if (links['1080'] && links['1080'][z]) qMap['1080p'] = decodeKodikUrl(links['1080'][z].src);
-            if (links['720'] && links['720'][z]) qMap['720p'] = decodeKodikUrl(links['720'][z].src);
-            if (links['480'] && links['480'][z]) qMap['480p'] = decodeKodikUrl(links['480'][z].src);
-            if (links['360'] && links['360'][z]) qMap['360p'] = decodeKodikUrl(links['360'][z].src);
+            var idx = 1;
+            var urlParamsMatch = /var\s+urlParams\s*=\s*'([^']+)'/.exec(html);
+            var typeMatch = /videoInfo\.type\s*=\s*'([^']+)'/.exec(html);
+            var hashMatch = /videoInfo\.hash\s*=\s*'([^']+)'/.exec(html);
+            var idMatch = /videoInfo\.id\s*=\s*'([^']+)'/.exec(html);
 
-            var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
-            var pick = pickQuality(qMap, pref);
-            if (!pick) return error('нет доступного качества');
-            element.stream = pick.url;
-            element.qualitys = qMap;
-            call(element);
+            if (!typeMatch || !hashMatch || !idMatch) return error('не найдены параметры плеера');
+
+            var domainMatch = link.match(/^https?:\/\/([^\/]+)/);
+            var domain = domainMatch ? domainMatch[idx] : 'kodik.info';
+            var apiPost = 'https://' + domain + '/ftor';
+            var postData = 'type=' + encodeURIComponent(typeMatch[idx]) +
+                '&hash=' + encodeURIComponent(hashMatch[idx]) +
+                '&id=' + encodeURIComponent(idMatch[idx]);
+
+            if (urlParamsMatch) {
+                try {
+                    var up = JSON.parse(urlParamsMatch[idx]);
+                    if (up.d) postData += '&d=' + encodeURIComponent(up.d);
+                    if (up.d_sign) postData += '&d_sign=' + encodeURIComponent(up.d_sign);
+                    if (up.pd) postData += '&pd=' + encodeURIComponent(up.pd);
+                    if (up.pd_sign) postData += '&pd_sign=' + encodeURIComponent(up.pd_sign);
+                    if (up.ref) postData += '&ref=' + encodeURIComponent(up.ref);
+                    if (up.ref_sign) postData += '&ref_sign=' + encodeURIComponent(up.ref_sign);
+                } catch (e) { }
+            }
+
+            function postFtor(postUrl, allowFtorRetry) {
+                var netFtor = new Lampa.Reguest();
+                netFtor.timeout(10000);
+                netFtor.silent(postUrl, function (res) {
+                    if (destroyed) return;
+                    var links = res && res.links;
+                    if (!links) return error('пустые ссылки Kodik');
+                    var z = 0;
+                    var qMap = {};
+                    if (links['1080'] && links['1080'][z]) qMap['1080p'] = decodeKodikUrl(links['1080'][z].src);
+                    if (links['720'] && links['720'][z]) qMap['720p'] = decodeKodikUrl(links['720'][z].src);
+                    if (links['480'] && links['480'][z]) qMap['480p'] = decodeKodikUrl(links['480'][z].src);
+                    if (links['360'] && links['360'][z]) qMap['360p'] = decodeKodikUrl(links['360'][z].src);
+
+                    var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+                    var pick = pickQuality(qMap, pref);
+                    if (!pick) return error('нет доступного качества');
+                    element.stream = pick.url;
+                    element.qualitys = qMap;
+                    call(element);
+                }, function () {
+                    if (destroyed) return;
+                    if (allowFtorRetry && useProxy) return postFtor(kodikProxyWrap(apiPost), false);
+                    error('ошибка /ftor Kodik');
+                }, postData, { dataType: 'json' });
+                networks.push(netFtor);
+            }
+
+            postFtor(apiPost, true);
         }, function () {
-            if (!destroyed) error('ошибка /ftor Kodik');
-        }, postData, { dataType: 'json' });
-        networks.push(netFtor);
-    }, function () {
-        if (!destroyed) error('страница Kodik не ответила');
-    });
-    networks.push(net);
+            if (destroyed) return;
+            if (allowProxyRetry && useProxy) return fetchPage(kodikProxyWrap(link), false);
+            error('страница Kodik не ответила');
+        });
+        networks.push(net);
+    }
+
+    fetchPage(link, true);
 }
 
 function searchKodik(searchMovie) {
     var title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
     title = title.replace(/\s+\d{4}$/, '').trim();
     var imdb = String(searchMovie.imdb_id || '').trim();
+    var kodikApi = getKodikApi();
+    var useProxy = flagOn(KEY_KODIK_PROXY, true);
 
-    function runSearch(url, fallbackToTitle) {
-        var net = getJson(url, function (data) {
+    function runSearch(rawUrl, fallbackToTitle, viaProxy) {
+        var reqUrl = viaProxy ? kodikProxyWrap(rawUrl) : rawUrl;
+        var net = getJson(reqUrl, function (data) {
             if (destroyed) return;
             var results = (data && data.results) || [];
             if (!results.length && fallbackToTitle && title) {
-                return runSearch(KODIK_API + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
+                return runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false, viaProxy);
             }
             if (!results.length) {
                 loading(false);
@@ -1156,15 +1192,19 @@ function searchKodik(searchMovie) {
             });
             append(filtred());
         }, function () {
-            if (!destroyed) empty('API Kodik не ответил.');
+            if (destroyed) return;
+            if (!viaProxy && useProxy) {
+                return runSearch(rawUrl, fallbackToTitle, true);
+            }
+            empty('API Kodik не ответил.');
         });
         networks.push(net);
     }
 
     if (imdb && !object.clarification) {
-        runSearch(KODIK_API + '/search?token=' + KODIK_TOKEN + '&imdb_id=' + encodeURIComponent(imdb) + '&with_episodes=true&with_material_data=true', true);
+        runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&imdb_id=' + encodeURIComponent(imdb) + '&with_episodes=true&with_material_data=true', true, false);
     } else if (title) {
-        runSearch(KODIK_API + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false);
+        runSearch(kodikApi + '/search?token=' + KODIK_TOKEN + '&title=' + encodeURIComponent(title) + '&with_episodes=true&with_material_data=true', false, false);
     } else {
         empty('Нет названия для поиска в Kodik.');
     }
@@ -1378,7 +1418,6 @@ networks = null;
     }
 
     function addButton(e) {
-        if (!flagOn(KEY_BTN, true)) return;
         var body = (e.object && e.object.activity && e.object.activity.render()) || e.body;
         if (!body || !body.length) return;
         if (body.find('.lordfilm--button').length) return;
@@ -1413,15 +1452,6 @@ networks = null;
 
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
-            param: { name: KEY_BTN, type: 'trigger', default: true },
-            field: {
-                name: 'Кнопка «CDN» на карточке',
-                description: 'Показывать кнопку рядом с торрентами'
-            }
-        });
-
-        Lampa.SettingsApi.addParam({
-            component: 'lordfilm',
             param: {
                 name: KEY_QUALITY, type: 'select', default: 'auto',
                 values: {
@@ -1435,6 +1465,71 @@ networks = null;
             field: {
                 name: 'Предпочитаемое качество',
                 description: 'В режиме Авто сначала выбирается HLS; если его нет — максимальное разрешение'
+            }
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: { name: KEY_KODIK_PROXY, type: 'trigger', default: true },
+            field: {
+                name: 'Проксировать Kodik',
+                description: 'Использовать резервный прокси при блокировке Kodik в РФ'
+            }
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: {
+                name: KEY_MIRROR_KODIK,
+                type: 'input',
+                values: '',
+                default: 'https://' + 'kodik-api.com'
+            },
+            field: {
+                name: 'Зеркало Kodik API',
+                description: 'Домен API Kodik (по умолчанию https://kodik-api.com)'
+            }
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: {
+                name: KEY_MIRROR_ANILIBRIA,
+                type: 'input',
+                values: '',
+                default: 'https://' + 'api.anilibria.app'
+            },
+            field: {
+                name: 'Зеркало AniLibria',
+                description: 'Домен API AniLibria (по умолчанию https://anilibria.app)'
+            }
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: {
+                name: KEY_MIRROR_LORDFILM,
+                type: 'input',
+                values: '',
+                default: 'https://' + 'lordfilm-baza.info'
+            },
+            field: {
+                name: 'Зеркало LordFilm',
+                description: 'Новое зеркало сработает, если это сайт на DLE с поиском /index.php?do=search и атрибутами data-title-id / data-publisher-id'
+            }
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: {
+                name: KEY_MIRROR_SHIKIMORI,
+                type: 'input',
+                values: '',
+                default: 'https://' + 'shikimori.io'
+            },
+            field: {
+                name: 'Зеркало Shikimori',
+                description: 'Зеркало сработает, если оно поддерживает стандартный REST API /api/animes?search (например, shikimori.one, shikimori.me)'
             }
         });
     }
