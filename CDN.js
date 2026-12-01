@@ -26,7 +26,7 @@
     var KEY_FILMIX_DEVID = 'cdn_filmix_devid';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
-    var FILMIX_APP_HOST = 'https://' + 'filmixapp.cyou';
+    var FILMIX_APP_HOST = 'https://' + 'filmixapp.vip';
     var FILMIX_SITE_HOST = 'https://' + 'filmix.gg';
     var BASE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
     var FILMIX_UA = 'okhttp/3.10.0';
@@ -189,9 +189,8 @@
     /** GET текст (HTML) через Lampa.Reguest */
     function getText(url, call, error, post_data, customTimeout) {
         var net = new Lampa.Reguest();
-        net.timeout(customTimeout || 4500);
-        var reqUrl = modProxyEnc2t(url, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/');
-        net["native"](reqUrl, function (data) {
+        net.timeout(customTimeout || 6000);
+        net.silent(url, function (data) {
             call(typeof data === 'string' ? data : JSON.stringify(data));
         }, function (a, c) {
             if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
@@ -1192,19 +1191,16 @@ function parseZetflixPlaylistStr(str) {
     return pl;
 }
 
-function getFilmixDevId() {
-    var id = String(Storage.get(KEY_FILMIX_DEVID, '') || '').trim();
-    if (!id || id.length !== 16) {
-        id = randomHex(16);
-        Storage.set(KEY_FILMIX_DEVID, id);
-    }
-    return id;
+var savedFxDevId = String(Storage.get(KEY_FILMIX_DEVID, '') || '').trim();
+if (!savedFxDevId || savedFxDevId.length !== 16) {
+    savedFxDevId = randomHex(16);
+    Storage.set(KEY_FILMIX_DEVID, savedFxDevId);
 }
 
 var filmixState = {
     maxQuality: 480,
     checked: false,
-    devId: getFilmixDevId()
+    devId: savedFxDevId
 };
 
 function searchFilmix(searchMovie) {
@@ -1675,36 +1671,54 @@ function searchRezka(searchMovie) {
         var formErr = checkRezkaErrorForm(str);
         if (formErr) return empty(formErr);
 
-        var links = str.match(/<li><a href=.*?<\/li>/g);
-        if (!links || !links.length) {
-            return empty('По запросу (' + title + ') в HDrezka нет результатов.');
-        }
-
+        var items = [];
         var one = 1, two = 2, z = 0;
-        var items = links.map(function (l) {
-            var li = $(l);
-            var link = $('a', li);
-            var enty = $('.enty', link);
-            var rating = $('.rating', link);
-            var titl = enty.text().trim() || '';
-            enty.remove();
-            rating.remove();
-            var alt_titl = link.text().trim() || '';
-            var orig_title = '';
-            var year;
-            var found = alt_titl.match(/\((.*,\s*)?\b(\d{4})(\s*-\s*[\d.]*)?\)$/);
-            if (found) {
-                if (found[one]) {
-                    var found_alt = found[one].match(/^([^а-яА-ЯёЁ]+),/);
-                    if (found_alt) orig_title = found_alt[one].trim();
+
+        // Парсинг стандартной страницы поиска GET /search/
+        var cardsHtml = $(str).find('.b-content__inline_item');
+        if (cardsHtml.length) {
+            cardsHtml.each(function () {
+                var el = $(this);
+                var linkEl = el.find('.b-content__inline_item-link a');
+                var titl = linkEl.text().trim();
+                var href = linkEl.attr('href') || el.attr('data-url') || '';
+                if (href && href.indexOf('//') === 0) href = 'https:' + href;
+                if (href && href.indexOf('/') === 0) href = activeHost + href;
+                var infoDiv = el.find('.b-content__inline_item-link div').text().trim();
+                var yearM = infoDiv.match(/\b(\d{4})\b/);
+                var year = yearM ? parseInt(yearM[one], 10) : 0;
+                if (href && titl) {
+                    items.push({ year: year, title: titl, orig_title: '', link: href });
                 }
-                year = parseInt(found[two], 10);
-            }
-            var href = link.attr('href') || '';
-            if (href && href.indexOf('//') === 0) href = 'https:' + href;
-            if (href && href.indexOf('/') === 0) href = activeHost + href;
-            return { year: year, title: titl, orig_title: orig_title, link: href };
-        }).filter(function (c) { return c.link && c.title; });
+            });
+        } else {
+            // Запасной парсинг для AJAX-ответа
+            var links = str.match(/<li><a href=.*?<\/li>/g) || [];
+            items = links.map(function (l) {
+                var li = $(l);
+                var link = $('a', li);
+                var enty = $('.enty', link);
+                var rating = $('.rating', link);
+                var titl = enty.text().trim() || '';
+                enty.remove();
+                rating.remove();
+                var alt_titl = link.text().trim() || '';
+                var orig_title = '';
+                var year;
+                var found = alt_titl.match(/\((.*,\s*)?\b(\d{4})(\s*-\s*[\d.]*)?\)$/);
+                if (found) {
+                    if (found[one]) {
+                        var found_alt = found[one].match(/^([^а-яА-ЯёЁ]+),/);
+                        if (found_alt) orig_title = found_alt[one].trim();
+                    }
+                    year = parseInt(found[two], 10);
+                }
+                var href = link.attr('href') || '';
+                if (href && href.indexOf('//') === 0) href = 'https:' + href;
+                if (href && href.indexOf('/') === 0) href = activeHost + href;
+                return { year: year, title: titl, orig_title: orig_title, link: href };
+            }).filter(function (c) { return c.link && c.title; });
+        }
 
         if (!items.length) {
             return empty('По запросу (' + title + ') в HDrezka нет результатов.');
@@ -1844,24 +1858,23 @@ function searchRezka(searchMovie) {
     }
 
     function runRezkaSearch(targetHost, allowAgFallback) {
-        var searchUrl = targetHost + '/engine/ajax/search.php';
-        var postData = 'q=' + encodeURIComponent(modCleanTitle(title));
+        var searchUrl = targetHost + '/search/?do=search&subaction=search&q=' + encodeURIComponent(modCleanTitle(title));
         var netS = new Lampa.Reguest();
-netS.timeout(10000);
-netS["native"](rezkaReqUrl(searchUrl), function (str) {
-if (destroyed) return;
-processRezkaSearchHtml(str, targetHost);
-}, function () {
-if (destroyed) return;
-var agHost = 'https://' + 'rezka.ag';
-if (allowAgFallback && targetHost !== agHost) {
-return runRezkaSearch(agHost, false);
-}
-empty('Поиск HDrezka не ответил (проверьте зеркало в настройках).');
-}, postData, { dataType: 'text', withCredentials: isAndroid, headers: headers });
-networks.push(netS);
-}
-runRezkaSearch(host, true);
+        netS.timeout(10000);
+        netS["native"](rezkaReqUrl(searchUrl), function (str) {
+            if (destroyed) return;
+            processRezkaSearchHtml(str, targetHost);
+        }, function () {
+            if (destroyed) return;
+            var agHost = 'https://' + 'rezka.ag';
+            if (allowAgFallback && targetHost !== agHost) {
+                return runRezkaSearch(agHost, false);
+            }
+            empty('Поиск HDrezka не ответил (проверьте зеркало в настройках).');
+        }, false, { dataType: 'text', withCredentials: false, headers: headers });
+        networks.push(netS);
+    }
+    runRezkaSearch(host, true);
 }
 
 function changeSource(newSource) {
@@ -2402,7 +2415,7 @@ networks = null;
                     }
                 });
 
-                var devId = getFilmixDevId();
+                var devId = filmixState.devId;
                 var rawTokenUrl = FILMIX_APP_HOST + '/api/v2/token_request' + filmixQueryParams(devId, '');
                 var reqCodeUrl = modProxyEnc2t(rawTokenUrl, fxDevEnc);
 
