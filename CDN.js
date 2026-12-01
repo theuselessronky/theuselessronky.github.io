@@ -48,7 +48,7 @@
     }
 
     function filmixQueryParams(devId, token) {
-        return '?user_dev_id=' + devId + '&user_dev_name=Xiaomi&user_dev_token=' + (token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&user_dev_vendor=Xiaomi&user_dev_os=14&user_dev_apk=2.2.0&app_lang=ru-rRU';
+        return '?user_dev_id=' + devId + '&user_dev_name=Xiaomi&user_dev_token=' + (token == null ? '' : token) + '&user_dev_vendor=Xiaomi&user_dev_os=14&user_dev_apk=2.2.0&app_lang=ru-rRU';
     }
     var KP_UNOFFICIAL_API = 'https://' + 'kinopoiskapiunofficial.' + 'tech';
     var KP_PROXY = 'https://' + 'cors.kp556.' + 'workers.dev/';
@@ -1428,7 +1428,7 @@ function searchFilmix(searchMovie) {
     function openPost(postId) {
         var netPost = new Lampa.Reguest();
         netPost.timeout(12000);
-        netPost["native"](fxUrl(FILMIX_APP_HOST + '/api/v2/post/' + postId + filmixQueryParams(filmixState.devId, token)), function (found) {
+        netPost["native"](fxUrl(FILMIX_APP_HOST + '/api/v2/post/' + postId + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb')), function (found) {
             if (destroyed) return;
             loading(false);
             var pl = (found && found.player_links) || {};
@@ -1555,7 +1555,7 @@ function searchFilmix(searchMovie) {
 
     checkProfile(function () {
         var cleanQ = title.replace(/[\s.,:;’'`!?]+/g, ' ').trim();
-        var sUrl = fxUrl(FILMIX_APP_HOST + '/api/v2/search' + filmixQueryParams(filmixState.devId, token) + '&story=' + encodeURIComponent(cleanQ));
+        var sUrl = fxUrl(FILMIX_APP_HOST + '/api/v2/search' + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&story=' + encodeURIComponent(cleanQ));
         var netS = new Lampa.Reguest();
         netS.timeout(10000);
         netS["native"](sUrl, function (list) {
@@ -1599,6 +1599,7 @@ function decodeRezkaStream(data) {
 }
 
 var rezkaState = {
+    host: '',
     filmId: '',
     favs: '',
     isSerial: false,
@@ -1614,8 +1615,8 @@ function getRezkaCookieStr() {
     return cookie;
 }
 
-function getRezkaHeaders() {
-    var host = getRezkaMirror();
+function getRezkaHeaders(customHost) {
+    var host = customHost || rezkaState.host || getRezkaMirror();
     var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
     if (!isAndroid) return {};
     return {
@@ -1640,7 +1641,7 @@ function rezkaReqUrl(rawUrl) {
 
 function getRezkaStream(element, call, error) {
     if (element.stream) return call(element);
-    var host = getRezkaMirror();
+    var host = rezkaState.host || getRezkaMirror();
     var post = 'id=' + encodeURIComponent(rezkaState.filmId);
     if (rezkaState.isSerial) {
         post += '&translator_id=' + encodeURIComponent(element._rzTrId) +
@@ -1667,7 +1668,9 @@ function getRezkaStream(element, call, error) {
             parsed.forEach(function (p) {
                 var hlsLinks = p.links.filter(function (u) { return /\.m3u8$/i.test(u); });
                 var chosen = hlsLinks.length ? hlsLinks[z] : p.links[z];
-                qMap[p.label] = String(chosen || '').replace(/^http:\/\//i, 'https://');
+                var fixedUrl = String(chosen || '').replace(/^http:\/\//i, 'https://');
+                fixedUrl = fixedUrl.replace(/\/\/(stream\.voidboost\.(cc|top|link|club)|[^\/]*\.ukrtelcdn\.net)\//, '//femeretes.org/');
+                qMap[p.label] = fixedUrl;
             });
             var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
             var pick = pickQuality(qMap, pref);
@@ -1747,7 +1750,7 @@ function fetchRezkaVoiceEpisodes(call) {
         rezkaState.episodes = rezkaState.voiceData[vObj.id].episodes;
         return call();
     }
-    var host = getRezkaMirror();
+    var host = rezkaState.host || getRezkaMirror();
     var post = 'id=' + encodeURIComponent(rezkaState.filmId) + '&translator_id=' + encodeURIComponent(vObj.id) + '&favs=' + encodeURIComponent(rezkaState.favs) + '&action=get_episodes';
     var net = new Lampa.Reguest();
     net.timeout(10000);
@@ -1895,7 +1898,7 @@ function searchRezka(searchMovie) {
         _this.start(true);
     }
 
-    function processRezkaPageHtml(str) {
+    function processRezkaPageHtml(str, activeHost) {
         str = String(str || '').replace(/\n/g, '');
         var formErr = checkRezkaErrorForm(str);
         if (formErr) return empty(formErr);
@@ -1906,7 +1909,7 @@ function searchRezka(searchMovie) {
         var trMatch = str.match(/<h2>В переводе<\/h2>:<\/td>\s*(<td>.*?<\/td>)/);
         var defVoiceName = trMatch ? $(trMatch[one]).text().trim() : 'Оригинал';
 
-        rezkaState = { filmId: '', favs: '', title: title, isSerial: false, voices: [], seasons: [], episodes: [], voiceData: {} };
+        rezkaState = { host: activeHost || getRezkaMirror(), filmId: '', favs: '', title: title, isSerial: false, voices: [], seasons: [], episodes: [], voiceData: {} };
         var favsM = str.match(/<input type="hidden" id="ctrl_favs" value="([^"]*)"/);
         if (favsM) rezkaState.favs = favsM[one];
 
@@ -1971,7 +1974,7 @@ function searchRezka(searchMovie) {
         netP["native"](rezkaReqUrl(pageUrl), function (str) {
             if (destroyed) return;
             loading(false);
-            processRezkaPageHtml(str);
+            processRezkaPageHtml(str, activeHost);
         }, function () {
             if (!destroyed) empty('Страница HDrezka не ответила.');
         }, false, { dataType: 'text', withCredentials: isAndroid, headers: headers });
@@ -2470,8 +2473,7 @@ networks = null;
 
                     var net2 = new Lampa.Reguest();
                     net2.timeout(8000);
-                    3. 
-					net2["native"](modProxyEnc2t(host + '/', enc2), function (res2) {
+                    net2["native"](modProxyEnc2t(host + '/', enc2), function (res2) {
                         var json2 = typeof res2 === 'string' ? Lampa.Arrays.decodeJson(res2, {}) : res2;
                         var html2 = ((json2 && json2.body) || '').replace(/\n/g, '');
                         parsed = applySetCookie(json2 && json2.headers && json2.headers['set-cookie'], values, parsed.sid);
@@ -2496,8 +2498,7 @@ networks = null;
 
                                 var net3 = new Lampa.Reguest();
                                 net3.timeout(8000);
-                                1. 
-								net3["native"](modProxyEnc2t(host + '/', enc3), function (res3) {
+                                net3["native"](modProxyEnc2t(host + '/', enc3), function (res3) {
                                     var json3 = typeof res3 === 'string' ? Lampa.Arrays.decodeJson(res3, {}) : res3;
                                     var html3 = ((json3 && json3.body) || '').replace(/\n/g, '');
                                     if (html3.match(/<span>MIRROR<\/span>.*<button type="submit" onclick="\$\.cookie(\([^)]*\))/)) {
