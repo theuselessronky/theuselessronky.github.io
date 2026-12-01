@@ -1222,9 +1222,10 @@ function parseZetflixPlaylistStr(str) {
         var end = item.indexOf(']');
         if (end >= 0) {
             var label = item.substring(0, end).trim();
-            var links = item.substring(end + 1).split(' or ').map(function (l) {
-                return l.trim().replace(/^http:\/\//i, 'https://');
-            }).filter(Boolean);
+            var links = item.substring(end + 1)
+                .split(/\s+or\s+|#|,\s*(?=http)/)
+                .map(function (l) { return l.trim().replace(/^http:\/\//i, 'https://'); })
+                .filter(Boolean);
             if (links.length) pl.push({ label: label, links: links });
         }
     });
@@ -1613,24 +1614,29 @@ function getRezkaHeaders() {
     var cookie = String(Storage.get(KEY_REZKA_COOKIE, '') || '').trim();
     if (cookie.indexOf('PHPSESSID=') === -1) cookie = 'PHPSESSID=' + randomId(26) + (cookie ? '; ' + cookie : '');
     var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-    return isAndroid ? {
-        'Origin': host,
-        'Referer': host + '/',
-        'User-Agent': BASE_UA,
-        'Cookie': cookie
-    } : {};
+var base = {
+    'X-Requested-With': 'XMLHttpRequest',
+    'Accept': 'application/json, text/javascript, */*; q=0.01'
+};
+if (isAndroid) {
+    base['Origin'] = host;
+    base['Referer'] = host + '/';
+    base['User-Agent'] = BASE_UA;
+    base['Cookie'] = cookie;
+}
+return base;
 }
 
 function rezkaReqUrl(rawUrl) {
     var mOrigin = String(rawUrl || '').match(/^(https?:\/\/[^\/]+)/i);
     var one = 1;
     var host = mOrigin ? mOrigin[one] : getRezkaMirror();
-    var cookie = String(Storage.get(KEY_REZKA_COOKIE, '') || '').trim();
-    if (cookie.indexOf('PHPSESSID=') === -1) cookie = 'PHPSESSID=' + randomId(26) + (cookie ? '; ' + cookie : '');
+    var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+    if (isAndroid) return rawUrl; // на Android прокси не нужен — работают headers и withCredentials
     var enc = 'param/Origin=' + encodeURIComponent(host) + '/' +
         'param/Referer=' + encodeURIComponent(host + '/') + '/' +
         'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/' +
-        'param/Cookie=' + encodeURIComponent(cookie) + '/';
+        'cookie_plus/'; // <-- ключевой момент: cookie_plus вместо param/Cookie=
     return modProxyEnc2t(rawUrl, enc);
 }
 
@@ -1652,29 +1658,50 @@ function getRezkaStream(element, call, error) {
     }
 
     var net = new Lampa.Reguest();
-    net.timeout(10000);
+net.timeout(10000);
 net["native"](rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), function (json) {
-if (destroyed) return;
-if (json && json.url) {
-var decoded = decodeRezkaStream(json.url);
-var parsed = parseZetflixPlaylistStr(decoded);
-var qMap = {};
-var z = 0;
-parsed.forEach(function (p) {
-var hlsLinks = p.links.filter(function (u) { return /\.m3u8$/i.test(u); });
-var chosen = hlsLinks.length ? hlsLinks[z] : p.links[z];
-qMap[p.label] = String(chosen || '').replace(/^http:\/\//i, 'https://');
-});
-var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
-var pick = pickQuality(qMap, pref);
-if (!pick) return error();
-element.stream = pick.url;
-element.qualitys = qMap;
-call(element);
-} else error();
+    if (destroyed) return;
+    if (json && json.url) {
+        var decoded = decodeRezkaStream(json.url);
+        var parsed = parseZetflixPlaylistStr(decoded);
+        var qMap = {};
+        var z = 0;
+        parsed.forEach(function (p) {
+            var hlsLinks = p.links.filter(function (u) { return /\.m3u8$/i.test(u); });
+            var chosen = hlsLinks.length ? hlsLinks[z] : p.links[z];
+            qMap[p.label] = String(chosen || '').replace(/^http:\/\//i, 'https://');
+        });
+        var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+        var pick = pickQuality(qMap, pref);
+        if (!pick) return error();
+        element.stream = pick.url;
+        element.qualitys = qMap;
+        call(element);
+    } else if (json && json.message) {
+        Noty.show('HDrezka: ' + json.message, { time: 4000 });
+        error();
+    } else {
+        error();
+    }
 }, function () {
-if (!destroyed) error();
-}, post, { withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: getRezkaHeaders() });
+    if (!destroyed) error();
+}, post, {
+    withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')),
+    headers: getRezkaHeaders()
+});
+        // онлайн-мод показывает эту ошибку пользователю — HDrezka часто отвечает
+        // "Требуется авторизация" или "Ошибка запроса"
+        Noty.show('HDrezka: ' + json.message, { time: 4000 });
+        error();
+    } else {
+        error();
+    }
+}, function () {
+    if (!destroyed) error();
+}, post, {
+    withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')),
+    headers: getRezkaHeaders()
+});
 networks.push(net);
 }
 function renderRezkaEpisodes() {
@@ -1777,9 +1804,11 @@ function searchRezka(searchMovie) {
             if (destroyed) return;
             loading(false);
             str = String(str || '').replace(/\n/g, '');
-            if (str.indexOf('id="loginForm"') !== -1 || str.indexOf('id="check-form"') !== -1) {
-                return empty('Требуется авторизация HDrezka (зайдите в Настройки → CDN).');
-            }
+            if (str.indexOf('id="loginForm"') !== -1 ||
+				str.indexOf('id="check-form"') !== -1 ||
+				str.indexOf('b-login') !== -1 && str.indexOf('ctrl_favs') === -1) {
+				return empty('Требуется авторизация HDrezka (Настройки → CDN → Заполнить куки).');
+				}
 
             var one = 1, two = 2, three = 3, four = 4, five = 5;
             var cdnSeries = str.match(/\.initCDNSeriesEvents\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,/);
@@ -1849,8 +1878,12 @@ function searchRezka(searchMovie) {
         netS.timeout(10000);
         netS["native"](rezkaReqUrl(searchUrl), function (str) {
             if (destroyed) return;
-            var doc = $('<div>' + String(str || '') + '</div>');
-            var cards = doc.find('.b-content__inline_item');
+			var doc = $('<div>' + String(str || '') + '</div>');
+			var cards = doc.find('.b-content__inline_item, .b-content__inline_item-link');
+			if (!cards.length) {
+				// fallback: HDrezka иногда отдаёт новую разметку
+			cards = doc.find('.b-content__inline_item-link');
+			}
             if (!cards.length) {
                 return empty('По запросу (' + title + ') в HDrezka нет результатов.');
             }
@@ -1859,7 +1892,9 @@ function searchRezka(searchMovie) {
             cards.each(function () {
                 var el = $(this);
                 var linkEl = el.find('.b-content__inline_item-link a').first();
-                var href = linkEl.attr('href') || el.attr('data-url') || '';
+				var href = linkEl.attr('href') || el.attr('data-url') || el.find('a').first().attr('href') || '';
+				if (href && href.indexOf('//') === 0) href = 'https:' + href;
+				if (href && href.indexOf('/') === 0) href = host + href;
                 var itemTitle = linkEl.text().trim();
                 var misc = el.find('.b-content__inline_item-link div').text().trim();
                 var ym = misc.match(/\b(\d{4})\b/);
@@ -2326,7 +2361,7 @@ networks = null;
                                var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
                 var net = new Lampa.Reguest();
                 net.timeout(8000);
-                var loginEnc = 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/cookie_plus/param/Cookie=/';
+                var loginEnc = 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/cookie_plus/';
                 net["native"](modProxyEnc2t(host + '/ajax/login/', loginEnc), function (res) {
                     var body = res && res.body ? res.body : res;
                     if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
