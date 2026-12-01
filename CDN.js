@@ -59,31 +59,21 @@
     var MOD_PROXY_1 = 'https://' + 'cors.nb557.' + 'workers.dev/';
     var MOD_PROXY_2 = 'https://' + 'cors.fx666.' + 'workers.dev/';
 
-		function modProxyEnc2t(rawUrl, extraParams) {
-			var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-			if (isAndroid) return rawUrl;
-			var prox = new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2;
-			var pos = rawUrl.indexOf('/');
-			if (pos !== -1 && rawUrl.charAt(pos + 1) === '/') pos++;
-			var part1 = pos !== -1 ? rawUrl.substring(0, pos + 1) : '';
-			var part2 = pos !== -1 ? rawUrl.substring(pos + 1) : rawUrl;
-			return prox + 'enc/' + encodeURIComponent(btoa((extraParams || '') + part1)) + '/' + part2;
-		}
-
-		function modProxyRezkaEnc2t(rawUrl, extraParams) {
-			var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-			if (isAndroid) return rawUrl;
-			var prox = new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2;
-			var posEnd = rawUrl.lastIndexOf('?');
-			var posStart = rawUrl.lastIndexOf('://');
-			if (posEnd === -1 || posEnd <= posStart) posEnd = rawUrl.length;
-			if (posStart === -1) posStart = -3;
-			var name = rawUrl.substring(posStart + 3, posEnd);
-			posStart = name.lastIndexOf('/');
-			name = posStart !== -1 ? name.substring(posStart + 1) : '';
-			name = name.replace(/\.(php|asp|aspx|jsp|jspx|cgi|pl|py|rb|env|ini|conf|config|htaccess|htpasswd|git|yml|yaml|sql)$/, '.txt');
-			return prox + 'enc2/' + encodeURIComponent(btoa((extraParams || '') + rawUrl)) + '/' + name + '?jacred.test';
-		}
+    function modProxyEnc2t(rawUrl, extraParams) {
+        var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+        if (isAndroid) return rawUrl;
+        var prox = new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2;
+        var posEnd = rawUrl.lastIndexOf('?');
+        var posStart = rawUrl.lastIndexOf('://');
+        if (posEnd === -1 || posEnd <= posStart) posEnd = rawUrl.length;
+        if (posStart === -1) posStart = -3;
+        var name = rawUrl.substring(posStart + 3, posEnd);
+        posStart = name.lastIndexOf('/');
+        name = posStart !== -1 ? name.substring(posStart + 1) : '';
+        name = name.replace(/\.(php|asp|aspx|jsp|jspx|cgi|pl|py|rb|env|ini|conf|config|htaccess|htpasswd|git|yml|yaml|sql)$/, '.txt');
+        if (!name) name = 'page.html';
+        return prox + 'enc2/' + encodeURIComponent(btoa((extraParams || '') + rawUrl)) + '/' + name + '?jacred.test';
+    }
 
     function getCollapsHosts() {
         var custom = cleanBaseUrl(Storage.get(KEY_MIRROR_COLLAPS, ''), '');
@@ -543,7 +533,6 @@
         var SOURCES = [
             { name: 'filmix', title: 'Filmix' },
             { name: 'rezka', title: 'HDrezka' },
-            { name: 'collaps', title: 'Collaps' },
             { name: 'anilibria', title: 'AniLibria' },
             { name: 'animevost', title: 'AnimeVost' },
             { name: 'lordfilm', title: 'LordFilm' },
