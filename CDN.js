@@ -26,7 +26,9 @@
     var KEY_FILMIX_DEVID = 'cdn_filmix_devid';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
-    var FILMIX_APP_HOST = 'https://' + 'filmixapp.vip';
+    var FILMIX_APP_HOSTS = ['https://' + 'filmixapp.vip', 'http://' + 'filmixapp.cyou'];
+    var FILMIX_APP_HOST = FILMIX_APP_HOSTS[0];
+    var filmixHostIdx = 0;
     var FILMIX_SITE_HOST = 'https://' + 'filmix.gg';
     var BASE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
     var FILMIX_UA = 'okhttp/3.10.0';
@@ -894,7 +896,7 @@ function loadAnilibriaRelease(releaseId, fallbackTitle) {
                 season: 1,
                 episode: ep.ordinal || (idx + 1),
                 voiceStudio: 'AniLibria',
-                voiceType: ep.name || 'Озвучка',
+                voiceType: '',
                 _directStream: pick ? pick.url : '',
                 _directQualities: qMap
             };
@@ -1061,10 +1063,14 @@ function loadAnimevostRelease(item, fallbackTitle) {
         }
 
         idKey = 'animevost:' + item.id;
+
+        function epNumOf(name, idx) {
+            var nums = String(name || '').match(/\d+/g);
+            return (nums && nums.length ? parseInt(nums[nums.length - 1], 10) : 0) || (idx + 1);
+        }
+
         list.sort(function (a, b) {
-            var na = parseInt(String(a.name || '').replace(/\D+/g, ''), 10) || 0;
-            var nb = parseInt(String(b.name || '').replace(/\D+/g, ''), 10) || 0;
-            return na - nb;
+            return epNumOf(a.name, 0) - epNumOf(b.name, 0);
         });
 
         var mappedItems = list.map(function (ep, idx) {
@@ -1075,11 +1081,11 @@ function loadAnimevostRelease(item, fallbackTitle) {
             var pick = pickQuality(qMap, pref);
 
             return {
-                vkId: 'av_' + item.id + '_' + (idx + 1),
+                vkId: 'av_' + item.id + '_' + (epNumOf(ep.name, idx)),
                 season: 1,
-                episode: parseInt(String(ep.name || '').replace(/\D+/g, ''), 10) || (idx + 1),
+                episode: epNumOf(ep.name, idx),
                 voiceStudio: 'AnimeVost',
-                voiceType: ep.name || 'Озвучка',
+                voiceType: '',
                 _directStream: pick ? pick.url : '',
                 _directQualities: qMap
             };
@@ -1246,6 +1252,29 @@ function searchFilmix(searchMovie) {
 
     var fxProxEnc = 'param/User-Agent=' + encodeURIComponent(FILMIX_UA) + '/';
     function fxUrl(u) { return modProxyEnc2t(u, fxProxEnc); }
+	    function fxAppGet(suffix, success, error, timeout) {
+        var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+        var reqHeaders = isAndroid ? { 'User-Agent': FILMIX_UA } : {};
+        var net = new Lampa.Reguest();
+        net.timeout(timeout || 10000);
+
+        function tryHost(i) {
+            if (i >= FILMIX_APP_HOSTS.length) {
+                if (error) error();
+                return;
+            }
+            net["native"](fxUrl(FILMIX_APP_HOSTS[i] + suffix), function (data) {
+                if (destroyed) return;
+                filmixHostIdx = i; // запоминаем рабочий хост
+                success(data);
+            }, function () {
+                tryHost(i + 1);
+            }, false, { headers: reqHeaders });
+        }
+
+        tryHost(filmixHostIdx);
+        networks.push(net);
+    }
 
     function openPost(postId) {
         var netPost = new Lampa.Reguest();
@@ -1843,13 +1872,13 @@ function searchRezka(searchMovie) {
                     rezkaState.seasons.push({ name: $(this).text().trim(), id: $(this).attr('data-tab_id') });
                 });
             }
-            var eM = str.match(/(<div id="simple-episodes-tabs".*?<\/div>)/);
-            if (eM) {
-                rezkaState.episodes = [];
-                $(eM[one]).find('.b-simple_episode__item').each(function () {
-                    rezkaState.episodes.push({ name: $(this).text().trim(), seasonId: $(this).attr('data-season_id'), epId: $(this).attr('data-episode_id') });
-                });
-            }
+            rezkaState.episodes = [];
+            var epTags = String(str || '').match(/<li[^>]*b-simple_episode__item[^>]*>/g) || [];
+            epTags.forEach(function (tag) {
+                var epId = (tag.match(/data-episode_id="([^"]+)"/) || [])[1];
+                var sId = (tag.match(/data-season_id="([^"]+)"/) || [])[1];
+                if (epId && sId) rezkaState.episodes.push({ name: 'Серия ' + epId, seasonId: sId, epId: epId });
+            });
         }
 
         if (!rezkaState.filmId) return empty('Плеер HDrezka не найден на странице.');
@@ -1867,7 +1896,13 @@ function searchRezka(searchMovie) {
             loading(false);
             processRezkaPageHtml(str, activeHost);
         }, function () {
-            if (!destroyed) empty('Страница HDrezka не ответила.');
+            if (destroyed) return;
+            var alt = 'https://' + 'kvk.zone';
+            if (String(activeHost || '').indexOf('kvk.zone') === -1) {
+                var altUrl = String(pageUrl || '').replace(/^https?:\/\/[^\/]+/, alt);
+                return loadRezkaPage(altUrl, alt);
+            }
+            empty('Страница HDrezka не ответила (проверьте зеркало в настройках).');
         }, false, { dataType: 'text', withCredentials: isAndroid, headers: headers });
         networks.push(netP);
     }
