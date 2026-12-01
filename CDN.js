@@ -24,12 +24,21 @@
     var KEY_REZKA_COOKIE = 'cdn_rezka_cookie';
     var KEY_FILMIX_TOKEN = 'cdn_filmix_token';
     var KEY_FILMIX_DEVID = 'cdn_filmix_devid';
+    var KEY_MIRROR_FILMIX = 'cdn_mirror_filmix';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
     var FILMIX_APP_HOSTS = ['https://' + 'filmixapp.vip', 'http://' + 'filmixapp.cyou'];
-    var FILMIX_APP_HOST = FILMIX_APP_HOSTS[0];
-    var filmixHostIdx = 0;
     var FILMIX_SITE_HOST = 'https://' + 'filmix.gg';
+    var filmixHostIdx = 0;
+
+    function getFilmixHosts() {
+        var first = cleanBaseUrl(Storage.get(KEY_MIRROR_FILMIX, ''), FILMIX_SITE_HOST);
+        return [first, FILMIX_SITE_HOST, FILMIX_APP_HOSTS[0], FILMIX_APP_HOSTS[1]].filter(function (h, i, a) { return a.indexOf(h) === i; });
+    }
+
+    function filmixAppHost() {
+        return getFilmixHosts()[filmixHostIdx % getFilmixHosts().length];
+    }
     var BASE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
     var FILMIX_UA = 'okhttp/3.10.0';
 
@@ -55,9 +64,9 @@
     var MOD_PROXY_1 = 'https://' + 'cors.nb557.' + 'workers.dev/';
     var MOD_PROXY_2 = 'https://' + 'cors.fx666.' + 'workers.dev/';
 
-    function modProxyEnc2t(rawUrl, extraParams) {
+    function modProxyEnc2t(rawUrl, extraParams, force) {
         var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-        if (isAndroid) return rawUrl;
+        if (isAndroid && !force) return rawUrl;
         var prox = new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2;
         var posEnd = rawUrl.lastIndexOf('?');
         var posStart = rawUrl.lastIndexOf('://');
@@ -1053,7 +1062,8 @@ var url = getAnilibriaApi() + '/app/search/releases?query=' + encodeURIComponent
 
 function loadAnimevostRelease(item, fallbackTitle) {
     var api = getAnimevostApi();
-    var net = getText(api + '/playlist', function (raw) {
+
+    function onLoad(raw) {
         if (destroyed) return;
         loading(false);
         var list;
@@ -1113,8 +1123,14 @@ function loadAnimevostRelease(item, fallbackTitle) {
         });
 
         append(entries);
-    }, function () {
-        if (!destroyed) empty('Не удалось загрузить плейлист AnimeVost.');
+    }
+
+    var net = getText(api + '/playlist', onLoad, function () {
+        if (destroyed) return;
+        var net2 = getText(modProxyEnc2t(api + '/playlist', '', true), onLoad, function () {
+            if (!destroyed) empty('Не удалось загрузить плейлист AnimeVost (резервный путь тоже).');
+        }, 'id=' + encodeURIComponent(item.id), 8000);
+        networks.push(net2);
     }, 'id=' + encodeURIComponent(item.id), 8000);
     networks.push(net);
 }
@@ -1177,7 +1193,7 @@ function searchAnimevost(searchMovie) {
 
     function animevostFallback() {
         if (destroyed) return;
-        var net2 = getText(modProxyEnc2t(api + '/search'), handleAnimevostResult, function () {
+        var net2 = getText(modProxyEnc2t(api + '/search', '', true), handleAnimevostResult, function () {
             if (!destroyed) empty('API AnimeVost не ответил (резервный путь тоже).');
         }, 'name=' + encodeURIComponent(title), 8000);
         networks.push(net2);
@@ -1235,7 +1251,7 @@ function searchFilmix(searchMovie) {
         filmixState.checked = true;
         var netP = new Lampa.Reguest();
         netP.timeout(8000);
-        netP["native"](fxUrl(FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, token)), function (rawFound) {
+        netP["native"](fxUrl(filmixAppHost() + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, token)), function (rawFound) {
             var found = rawFound;
             if (typeof found === 'string') {
                 try { found = JSON.parse(found); } catch (e) { found = null; }
@@ -1258,12 +1274,13 @@ function searchFilmix(searchMovie) {
         var net = new Lampa.Reguest();
         net.timeout(timeout || 10000);
 
+        var hosts = getFilmixHosts();
         function tryHost(i) {
-            if (i >= FILMIX_APP_HOSTS.length) {
+            if (i >= hosts.length) {
                 if (error) error();
                 return;
             }
-            net["native"](fxUrl(FILMIX_APP_HOSTS[i] + suffix), function (data) {
+            net["native"](fxUrl(hosts[i] + suffix), function (data) {
                 if (destroyed) return;
                 filmixHostIdx = i; // запоминаем рабочий хост
                 success(data);
@@ -1272,14 +1289,14 @@ function searchFilmix(searchMovie) {
             }, false, { headers: reqHeaders });
         }
 
-        tryHost(filmixHostIdx);
+        tryHost(0);
         networks.push(net);
     }
 
     function openPost(postId) {
         var netPost = new Lampa.Reguest();
         netPost.timeout(12000);
-        netPost["native"](fxUrl(FILMIX_APP_HOST + '/api/v2/post/' + postId + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb')), function (found) {
+        netPost["native"](fxUrl(filmixAppHost() + '/api/v2/post/' + postId + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb')), function (found) {
             if (destroyed) return;
             loading(false);
             var pl = (found && found.player_links) || {};
@@ -1423,7 +1440,7 @@ function searchFilmix(searchMovie) {
             networks.push(netSite);
         }
 
-        var sUrl = fxUrl(FILMIX_APP_HOST + '/api/v2/search' + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&story=' + encodeURIComponent(cleanQ));
+        var sUrl = fxUrl(filmixAppHost() + '/api/v2/search' + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&story=' + encodeURIComponent(cleanQ));
         var netS = new Lampa.Reguest();
         netS.timeout(10000);
         netS["native"](sUrl, function (list) {
@@ -2243,7 +2260,7 @@ networks = null;
             },
             field: {
                 name: 'Зеркало AnimeVost',
-                description: 'Домен API AnimeVost (по умолчанию https://animevost.org)'
+                description: 'Домен API AnimeVost (по умолчанию https://api.animevost.org)'
             }
         });
 
@@ -2436,6 +2453,12 @@ networks = null;
             }
         });
 
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: { name: KEY_MIRROR_FILMIX, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: 'https://' + 'filmix.gg' },
+            field: { name: 'Зеркало Filmix', description: 'Домен API Filmix (по умолчанию https://filmix.gg); остальные домены пробуются как резерв' }
+        });
+
         // --- Настройки Filmix ---
         var filmixTokenParam = {};
         Lampa.SettingsApi.addParam({
@@ -2473,14 +2496,14 @@ networks = null;
                 });
 
                 var devId = filmixState.devId;
-                var rawTokenUrl = FILMIX_APP_HOST + '/api/v2/token_request' + filmixQueryParams(devId, '');
+                var rawTokenUrl = filmixAppHost() + '/api/v2/token_request' + filmixQueryParams(devId, '');
                 var reqCodeUrl = modProxyEnc2t(rawTokenUrl, fxDevEnc);
 
                 function startFilmixPing(codeToken) {
                     filmixPingTimer = setInterval(function () {
                         var netCheck = new Lampa.Reguest();
                         netCheck.timeout(8000);
-                        var profUrl = modProxyEnc2t(FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(devId, codeToken), fxDevEnc);
+                        var profUrl = modProxyEnc2t(filmixAppHost() + '/api/v2/user_profile' + filmixQueryParams(devId, codeToken), fxDevEnc);
                         netCheck["native"](profUrl, function (rawProf) {
                             var prof = rawProf;
                             if (typeof prof === 'string') {
