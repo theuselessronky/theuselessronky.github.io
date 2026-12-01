@@ -1635,7 +1635,7 @@ function rezkaReqUrl(rawUrl) {
         'param/Referer=' + encodeURIComponent(host + '/') + '/' +
         'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/' +
         'param/Cookie=' + encodeURIComponent(getRezkaCookieStr()) + '/';
-    return modProxyRezkaEnc2t(rawUrl, enc);
+		return modProxyEnc2t(rawUrl, enc);
 }
 
 function getRezkaStream(element, call, error) {
@@ -2452,7 +2452,7 @@ networks = null;
 
                 var net = new Lampa.Reguest();
                 net.timeout(8000);
-                net["native"](modProxyRezkaEnc2t(host + '/ajax/login/', loginEnc), function (res) {
+                net["native"](modProxyEnc2t(host + '/ajax/login/', loginEnc), function (res) {
                     var body = res && res.body ? res.body : res;
                     if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
                     if (!body || !body.success) {
@@ -2470,7 +2470,8 @@ networks = null;
 
                     var net2 = new Lampa.Reguest();
                     net2.timeout(8000);
-                    net2["native"](modProxyRezkaEnc2t(host + '/', enc2), function (res2) {
+                    3. 
+					net2["native"](modProxyEnc2t(host + '/', enc2), function (res2) {
                         var json2 = typeof res2 === 'string' ? Lampa.Arrays.decodeJson(res2, {}) : res2;
                         var html2 = ((json2 && json2.body) || '').replace(/\n/g, '');
                         parsed = applySetCookie(json2 && json2.headers && json2.headers['set-cookie'], values, parsed.sid);
@@ -2495,7 +2496,8 @@ networks = null;
 
                                 var net3 = new Lampa.Reguest();
                                 net3.timeout(8000);
-                                net3["native"](modProxyRezkaEnc2t(host + '/', enc3), function (res3) {
+                                1. 
+								net3["native"](modProxyEnc2t(host + '/', enc3), function (res3) {
                                     var json3 = typeof res3 === 'string' ? Lampa.Arrays.decodeJson(res3, {}) : res3;
                                     var html3 = ((json3 && json3.body) || '').replace(/\n/g, '');
                                     if (html3.match(/<span>MIRROR<\/span>.*<button type="submit" onclick="\$\.cookie(\([^)]*\))/)) {
