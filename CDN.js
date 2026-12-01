@@ -70,6 +70,21 @@
 			return prox + 'enc/' + encodeURIComponent(btoa((extraParams || '') + part1)) + '/' + part2;
 		}
 
+		function modProxyRezkaEnc2t(rawUrl, extraParams) {
+			var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+			if (isAndroid) return rawUrl;
+			var prox = new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2;
+			var posEnd = rawUrl.lastIndexOf('?');
+			var posStart = rawUrl.lastIndexOf('://');
+			if (posEnd === -1 || posEnd <= posStart) posEnd = rawUrl.length;
+			if (posStart === -1) posStart = -3;
+			var name = rawUrl.substring(posStart + 3, posEnd);
+			posStart = name.lastIndexOf('/');
+			name = posStart !== -1 ? name.substring(posStart + 1) : '';
+			name = name.replace(/\.(php|asp|aspx|jsp|jspx|cgi|pl|py|rb|env|ini|conf|config|htaccess|htpasswd|git|yml|yaml|sql)$/, '.txt');
+			return prox + 'enc2/' + encodeURIComponent(btoa((extraParams || '') + rawUrl)) + '/' + name + '?jacred.test';
+		}
+
     function getCollapsHosts() {
         var custom = cleanBaseUrl(Storage.get(KEY_MIRROR_COLLAPS, ''), '');
         var list = [];
@@ -1604,22 +1619,22 @@ var rezkaState = {
     voiceData: {}
 };
 
-function getRezkaHeaders() {
-    var host = getRezkaMirror();
+function getRezkaCookieStr() {
     var cookie = String(Storage.get(KEY_REZKA_COOKIE, '') || '').trim();
     if (cookie.indexOf('PHPSESSID=') === -1) cookie = 'PHPSESSID=' + randomId(26) + (cookie ? '; ' + cookie : '');
-    var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-var base = {
-    'X-Requested-With': 'XMLHttpRequest',
-    'Accept': 'application/json, text/javascript, */*; q=0.01'
-};
-if (isAndroid) {
-    base['Origin'] = host;
-    base['Referer'] = host + '/';
-    base['User-Agent'] = BASE_UA;
-    base['Cookie'] = cookie;
+    return cookie;
 }
-return base;
+
+function getRezkaHeaders() {
+    var host = getRezkaMirror();
+    var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+    if (!isAndroid) return {};
+    return {
+        'Origin': host,
+        'Referer': host + '/',
+        'User-Agent': BASE_UA,
+        'Cookie': getRezkaCookieStr()
+    };
 }
 
 function rezkaReqUrl(rawUrl) {
@@ -1630,8 +1645,8 @@ function rezkaReqUrl(rawUrl) {
     var enc = 'param/Origin=' + encodeURIComponent(host) + '/' +
         'param/Referer=' + encodeURIComponent(host + '/') + '/' +
         'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/' +
-        'cookie_plus/';
-    return modProxyEnc2t(rawUrl, enc);
+        'param/Cookie=' + encodeURIComponent(getRezkaCookieStr()) + '/';
+    return modProxyRezkaEnc2t(rawUrl, enc);
 }
 
 function getRezkaStream(element, call, error) {
@@ -1777,53 +1792,110 @@ function searchRezka(searchMovie) {
 
     var host = getRezkaMirror();
     var headers = getRezkaHeaders();
+    var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
 
-    // ---- разбор HTML поисковой выдачи ----
-    function processRezkaSearchHtml(str) {
-        var doc = $('<div>' + String(str || '') + '</div>');
-        var cards = doc.find('.b-content__inline_item, .b-content__inline_item-link');
-        if (!cards.length) {
-            cards = doc.find('.b-content__inline_item-link');
+    var search_date = object.search_date || (!object.clarification && (searchMovie.release_date || searchMovie.first_air_date || searchMovie.last_air_date)) || '0000';
+    var search_year = parseInt((search_date + '').slice(0, 4), 10) || 0;
+    var orig_titles = [];
+    if (searchMovie.alternative_titles && searchMovie.alternative_titles.results) {
+        orig_titles = searchMovie.alternative_titles.results.map(function (t) { return t.title; });
+    }
+    if (searchMovie.original_title) orig_titles.push(searchMovie.original_title);
+    if (searchMovie.original_name) orig_titles.push(searchMovie.original_name);
+
+    function checkRezkaErrorForm(str) {
+        if (str.match(/<form id="check-form" class="check-form" method="post" action="\/ajax\/login\/">/) ||
+            str.match(/<form id="loginForm" action="\/ajax\/login\/"/) ||
+            (str.indexOf('b-login') !== -1 && str.indexOf('ctrl_favs') === -1)) {
+            return 'Требуется авторизация HDrezka (Настройки → CDN → Заполнить куки).';
         }
-        if (!cards.length) {
+        if (str.match(/<span>MIRROR<\/span>.*<button type="submit" onclick="\$\.cookie(\([^)]*\))/) ||
+            str.match(/<script id="anubis_challenge"/)) {
+            return 'Неподдерживаемое зеркало HDrezka (попробуйте сменить домен в настройках).';
+        }
+        return '';
+    }
+
+    function processRezkaSearchHtml(str, activeHost) {
+        str = String(str || '').replace(/\n/g, '');
+        var formErr = checkRezkaErrorForm(str);
+        if (formErr) return empty(formErr);
+
+        var links = str.match(/<li><a href=.*?<\/li>/g);
+        if (!links || !links.length) {
             return empty('По запросу (' + title + ') в HDrezka нет результатов.');
         }
 
-        var items = [];
-        cards.each(function () {
-            var el = $(this);
-            var linkEl = el.find('.b-content__inline_item-link a').first();
-            var href = linkEl.attr('href') || el.attr('data-url') || el.find('a').first().attr('href') || '';
-            if (href && href.indexOf('//') === 0) href = 'https:' + href;
-            if (href && href.indexOf('/') === 0) href = host + href;
-            var itemTitle = linkEl.text().trim();
-            var misc = el.find('.b-content__inline_item-link div').text().trim();
-            var ym = misc.match(/\b(\d{4})\b/);
-            var one = 1;
-            if (href && itemTitle) {
-                items.push({ title: itemTitle, year: ym ? ym[one] : '', link: href });
+        var one = 1, two = 2, z = 0;
+        var items = links.map(function (l) {
+            var li = $(l);
+            var link = $('a', li);
+            var enty = $('.enty', link);
+            var rating = $('.rating', link);
+            var titl = enty.text().trim() || '';
+            enty.remove();
+            rating.remove();
+            var alt_titl = link.text().trim() || '';
+            var orig_title = '';
+            var year;
+            var found = alt_titl.match(/\((.*,\s*)?\b(\d{4})(\s*-\s*[\d.]*)?\)$/);
+            if (found) {
+                if (found[one]) {
+                    var found_alt = found[one].match(/^([^а-яА-ЯёЁ]+),/);
+                    if (found_alt) orig_title = found_alt[one].trim();
+                }
+                year = parseInt(found[two], 10);
             }
-        });
+            var href = link.attr('href') || '';
+            if (href && href.indexOf('//') === 0) href = 'https:' + href;
+            if (href && href.indexOf('/') === 0) href = activeHost + href;
+            return { year: year, title: titl, orig_title: orig_title, link: href };
+        }).filter(function (c) { return c.link && c.title; });
 
         if (!items.length) {
             return empty('По запросу (' + title + ') в HDrezka нет результатов.');
         }
 
-        var z = 0;
-        if (items.length === 1) return loadRezkaPage(items[z].link);
+        var is_sure = false;
+        var cards = items;
+        if (orig_titles.length) {
+            var tmp = cards.filter(function (c) { return modContainsAnyTitle([c.orig_title, c.title], orig_titles); });
+            if (tmp.length) { cards = tmp; is_sure = true; }
+        }
+        if (title) {
+            var tmp2 = cards.filter(function (c) { return modContainsAnyTitle([c.title, c.orig_title], [title]); });
+            if (tmp2.length) { cards = tmp2; is_sure = true; }
+        }
+        if (cards.length > 1 && search_year) {
+            var tmpY = cards.filter(function (c) { return c.year == search_year; });
+            if (!tmpY.length) tmpY = cards.filter(function (c) { return c.year && c.year > search_year - 2 && c.year < search_year + 2; });
+            if (tmpY.length) cards = tmpY;
+        }
+        if (cards.length === 1 && is_sure) {
+            if (search_year && cards[z].year) {
+                is_sure = cards[z].year > search_year - 2 && cards[z].year < search_year + 2;
+            }
+            if (is_sure) {
+                is_sure = false;
+                if (orig_titles.length) is_sure |= modEqualAnyTitle([cards[z].orig_title, cards[z].title], orig_titles);
+                if (title) is_sure |= modEqualAnyTitle([cards[z].title, cards[z].orig_title], [title]);
+            }
+        }
+
+        if (cards.length === 1 && is_sure) return loadRezkaPage(cards[z].link, activeHost);
 
         reset();
         buildFilter();
         items.forEach(function (c) {
             var folder = Lampa.Template.get('cdn_mod_folder', {
                 title: c.title,
-                quality: c.year || '----',
-                info: ''
+                quality: c.year ? String(c.year) : '----',
+                info: c.orig_title ? ' / ' + c.orig_title : ''
             });
             folder.on('hover:enter', function () {
                 _this.activity.loader(true);
                 reset();
-                loadRezkaPage(c.link);
+                loadRezkaPage(c.link, activeHost);
             }).on('hover:focus', function (e) {
                 last = e.target;
                 scroll.update($(e.target), true);
@@ -1834,14 +1906,10 @@ function searchRezka(searchMovie) {
         _this.start(true);
     }
 
-    // ---- разбор HTML страницы фильма ----
     function processRezkaPageHtml(str) {
         str = String(str || '').replace(/\n/g, '');
-        if (str.indexOf('id="loginForm"') !== -1 ||
-            str.indexOf('id="check-form"') !== -1 ||
-            (str.indexOf('b-login') !== -1 && str.indexOf('ctrl_favs') === -1)) {
-            return empty('Требуется авторизация HDrezka (Настройки → CDN → Заполнить куки).');
-        }
+        var formErr = checkRezkaErrorForm(str);
+        if (formErr) return empty(formErr);
 
         var one = 1, two = 2, three = 3, four = 4, five = 5;
         var cdnSeries = str.match(/\.initCDNSeriesEvents\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,/);
@@ -1868,8 +1936,13 @@ function searchRezka(searchMovie) {
         var voicesM = str.match(/(<ul id="translators-list".*?<\/ul>)/);
         if (voicesM) {
             $(voicesM[one]).find('.b-translator__item').each(function () {
+                var vTitle = ($(this).attr('title') || $(this).text() || '').trim();
+                $('img', this).each(function () {
+                    var lang = ($(this).attr('title') || $(this).attr('alt') || '').trim();
+                    if (lang && vTitle.indexOf(lang) === -1) vTitle += ' (' + lang + ')';
+                });
                 rezkaState.voices.push({
-                    name: ($(this).attr('title') || $(this).text() || '').trim(),
+                    name: vTitle,
                     id: $(this).attr('data-translator_id'),
                     cam: $(this).attr('data-camrip'),
                     ads: $(this).attr('data-ads'),
@@ -1901,9 +1974,9 @@ function searchRezka(searchMovie) {
         fetchRezkaVoiceEpisodes(renderRezkaEpisodes);
     }
 
-    // ---- загрузка страницы фильма с фолбэком ----
-    function loadRezkaPage(pageUrl) {
-        if (pageUrl.indexOf('http') !== 0) pageUrl = host + (pageUrl.charAt(0) === '/' ? '' : '/') + pageUrl;
+    function loadRezkaPage(pageUrl, activeHost) {
+        activeHost = activeHost || host;
+        if (pageUrl.indexOf('http') !== 0) pageUrl = activeHost + (pageUrl.charAt(0) === '/' ? '' : '/') + pageUrl;
         var netP = new Lampa.Reguest();
         netP.timeout(10000);
         netP["native"](rezkaReqUrl(pageUrl), function (str) {
@@ -1911,71 +1984,32 @@ function searchRezka(searchMovie) {
             loading(false);
             processRezkaPageHtml(str);
         }, function () {
-            if (destroyed) return;
-            // фолбэк: пробуем другой воркер того же формата
-            var netP2 = new Lampa.Reguest();
-            netP2.timeout(10000);
-            netP2["native"](buildRezkaFallbackUrl(pageUrl), function (str) {
-                if (destroyed) return;
-                loading(false);
-                processRezkaPageHtml(str);
-            }, function () {
-                if (!destroyed) empty('Страница HDrezka не ответила.');
-            }, false, { dataType: 'text', withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: headers });
-            networks.push(netP2);
-        }, false, { dataType: 'text', withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: headers });
+            if (!destroyed) empty('Страница HDrezka не ответила.');
+        }, false, { dataType: 'text', withCredentials: isAndroid, headers: headers });
         networks.push(netP);
     }
 
-    // ---- поиск с фолбэком ----
     function runRezkaSearch(targetHost, allowAgFallback) {
-        var searchUrl = targetHost + '/search/?do=search&subaction=search&q=' + encodeURIComponent(title);
+        var searchUrl = targetHost + '/engine/ajax/search.php';
+        var postData = 'q=' + encodeURIComponent(modCleanTitle(title));
         var netS = new Lampa.Reguest();
-        netS.timeout(10000);
-        netS["native"](rezkaReqUrl(searchUrl), function (str) {
-            if (destroyed) return;
-            processRezkaSearchHtml(str);
-        }, function () {
-            if (destroyed) return;
-            // фолбэк: пробуем другой прокси-воркер
-            var netS2 = new Lampa.Reguest();
-            netS2.timeout(10000);
-            netS2["native"](buildRezkaFallbackUrl(searchUrl), function (str) {
-                if (destroyed) return;
-                processRezkaSearchHtml(str);
-            }, function () {
-                if (destroyed) return;
-                var agHost = 'https://' + 'rezka.ag';
-                if (allowAgFallback && targetHost !== agHost) {
-                    return runRezkaSearch(agHost, false);
-                }
-                empty('Поиск HDrezka не ответил (проверьте зеркало в настройках).');
-            }, false, { dataType: 'text', withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: headers });
-            networks.push(netS2);
-        }, false, { dataType: 'text', withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: headers });
-        networks.push(netS);
-    }
-
-    // ---- вспомогательная: URL через второй воркер (на случай, если первый лёг) ----
-    function buildRezkaFallbackUrl(rawUrl) {
-        var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-        if (isAndroid) return rawUrl;
-        // форсированно берём «другой» воркер (противоположный текущему часу)
-        var prox = new Date().getHours() % 2 ? MOD_PROXY_2 : MOD_PROXY_1;
-        var pos = rawUrl.indexOf('/');
-        if (pos !== -1 && rawUrl.charAt(pos + 1) === '/') pos++;
-        var part1 = pos !== -1 ? rawUrl.substring(0, pos + 1) : '';
-        var part2 = pos !== -1 ? rawUrl.substring(pos + 1) : rawUrl;
-        var host = getRezkaMirror();
-        var enc = 'param/Origin=' + encodeURIComponent(host) + '/' +
-            'param/Referer=' + encodeURIComponent(host + '/') + '/' +
-            'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/' +
-            'cookie_plus/';
-        return prox + 'enc/' + encodeURIComponent(btoa(enc + part1)) + '/' + part2;
-    }
-
-    runRezkaSearch(host, true);
+netS.timeout(10000);
+netS["native"](rezkaReqUrl(searchUrl), function (str) {
+if (destroyed) return;
+processRezkaSearchHtml(str, targetHost);
+}, function () {
+if (destroyed) return;
+var agHost = 'https://' + 'rezka.ag';
+if (allowAgFallback && targetHost !== agHost) {
+return runRezkaSearch(agHost, false);
 }
+empty('Поиск HDrezka не ответил (проверьте зеркало в настройках).');
+}, postData, { dataType: 'text', withCredentials: isAndroid, headers: headers });
+networks.push(netS);
+}
+runRezkaSearch(host, true);
+}
+
 function changeSource(newSource) {
     currentSource = newSource;
     Storage.set(KEY_SOURCE, currentSource);
@@ -2390,35 +2424,110 @@ networks = null;
                 var host = getRezkaMirror();
                 var post = 'login_name=' + encodeURIComponent(Storage.get(KEY_REZKA_NAME, '')) +
                     '&login_password=' + encodeURIComponent(Storage.get(KEY_REZKA_PASS, '')) + '&login_not_save=0';
-                               var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-                var net = new Lampa.Reguest();
-                net.timeout(8000);
-                var loginEnc = 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/cookie_plus/';
-                net["native"](modProxyEnc2t(host + '/ajax/login/', loginEnc), function (res) {
-                    var body = res && res.body ? res.body : res;
-                    if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
-                    if (!body || !body.success) {
-                        st.removeClass('active error wait').addClass('error');
-                        if (body && body.message) Noty.show(body.message);
-                        return;
-                    }
-                    var setCookies = res && res.headers && res.headers['set-cookie'];
+                var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+                var headers = isAndroid ? { 'User-Agent': BASE_UA } : {};
+                var loginEnc = isAndroid ? '' : 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/cookie_plus/param/Cookie=/';
+                var z = 0, one = 1;
+
+                function applySetCookie(setCookies, values, prevSid) {
+                    var sid = prevSid || '';
                     if (setCookies && setCookies.forEach) {
-                        var ck = [];
-                        setCookies.forEach(function (p) {
-                            var z = 0;
-                            var kv = p.split(';')[z].trim();
-                            if (kv && kv.indexOf('deleted') === -1 && kv.indexOf('PHPSESSID=') !== 0) ck.push(kv);
+                        setCookies.forEach(function (param) {
+                            var parts = param.split(';')[z].split('=');
+                            if (parts[z]) {
+                                if (parts[one] === 'deleted') delete values[parts[z]];
+                                else values[parts[z]] = parts[one] || '';
+                            }
                         });
-                        if (ck.length) Storage.set(KEY_REZKA_COOKIE, ck.join('; '));
+                        sid = values['PHPSESSID'] || sid;
+                        delete values['PHPSESSID'];
                     }
+                    var list = [];
+                    for (var k in values) list.push(k + '=' + values[k]);
+                    var str = list.join('; ');
+                    if (str) Storage.set(KEY_REZKA_COOKIE, str);
+                    return { cookie: str, sid: sid };
+                }
+
+                function finishOk() {
                     st.removeClass('active error wait').addClass('active');
                     Noty.show('HDrezka: вход выполнен успешно');
                     if (Lampa.Params && rezkaCookieParam.length) Lampa.Params.update(rezkaCookieParam, [], null);
-                }, function () {
+                }
+
+                function finishErr(msg) {
                     st.removeClass('active error wait').addClass('error');
-                    Noty.show('HDrezka: ошибка соединения с зеркалом');
-                }, post, { headers: isAndroid ? { 'User-Agent': BASE_UA } : {}, returnHeaders: isAndroid, withCredentials: isAndroid });
+                    if (msg) Noty.show(msg);
+                    if (Lampa.Params && rezkaCookieParam.length) Lampa.Params.update(rezkaCookieParam, [], null);
+                }
+
+                var net = new Lampa.Reguest();
+                net.timeout(8000);
+                net["native"](modProxyRezkaEnc2t(host + '/ajax/login/', loginEnc), function (res) {
+                    var body = res && res.body ? res.body : res;
+                    if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
+                    if (!body || !body.success) {
+                        return finishErr(body && body.message ? body.message : 'HDrezka: неверный логин или пароль');
+                    }
+                    var values = {};
+                    var parsed = applySetCookie(res && res.headers && res.headers['set-cookie'], values, '');
+                    if (!parsed.cookie) return finishErr('HDrezka: сервер не вернул куки');
+
+                    var fullCookie = parsed.cookie.indexOf('PHPSESSID=') === -1
+                        ? 'PHPSESSID=' + (parsed.sid || randomId(26)) + '; ' + parsed.cookie
+                        : parsed.cookie;
+                    var enc2 = isAndroid ? '' : loginEnc + 'param/Cookie=' + encodeURIComponent(fullCookie) + '/';
+                    var headers2 = isAndroid ? { 'User-Agent': BASE_UA, 'Cookie': fullCookie } : {};
+
+                    var net2 = new Lampa.Reguest();
+                    net2.timeout(8000);
+                    net2["native"](modProxyRezkaEnc2t(host + '/', enc2), function (res2) {
+                        var json2 = typeof res2 === 'string' ? Lampa.Arrays.decodeJson(res2, {}) : res2;
+                        var html2 = ((json2 && json2.body) || '').replace(/\n/g, '');
+                        parsed = applySetCookie(json2 && json2.headers && json2.headers['set-cookie'], values, parsed.sid);
+
+                        var verify = html2.match(/<span>MIRROR<\/span>.*<button type="submit" onclick="\$\.cookie(\([^)]*\))/);
+                        if (verify) {
+                            var vc = null;
+                            try {
+                                vc = (new Function('return (function(name, value){ return {name: name, value: value}; })' + verify[one]))();
+                            } catch (e) { }
+                            if (vc && vc.name) {
+                                values[vc.name] = vc.value;
+                                var ck2 = [];
+                                for (var k2 in values) ck2.push(k2 + '=' + values[k2]);
+                                var str2 = ck2.join('; ');
+                                if (str2) Storage.set(KEY_REZKA_COOKIE, str2);
+                                var fullCookie2 = str2.indexOf('PHPSESSID=') === -1
+                                    ? 'PHPSESSID=' + (parsed.sid || randomId(26)) + '; ' + str2
+                                    : str2;
+                                var enc3 = isAndroid ? '' : loginEnc + 'param/Cookie=' + encodeURIComponent(fullCookie2) + '/';
+                                var headers3 = isAndroid ? { 'User-Agent': BASE_UA, 'Cookie': fullCookie2 } : {};
+
+                                var net3 = new Lampa.Reguest();
+                                net3.timeout(8000);
+                                net3["native"](modProxyRezkaEnc2t(host + '/', enc3), function (res3) {
+                                    var json3 = typeof res3 === 'string' ? Lampa.Arrays.decodeJson(res3, {}) : res3;
+                                    var html3 = ((json3 && json3.body) || '').replace(/\n/g, '');
+                                    if (html3.match(/<span>MIRROR<\/span>.*<button type="submit" onclick="\$\.cookie(\([^)]*\))/)) {
+                                        Storage.set(KEY_REZKA_COOKIE, '');
+                                        return finishErr('Неподдерживаемое зеркало HDrezka');
+                                    }
+                                    applySetCookie(json3 && json3.headers && json3.headers['set-cookie'], values, parsed.sid);
+                                    finishOk();
+                                }, function () {
+                                    finishOk();
+                                }, false, { dataType: 'text', headers: headers3, returnHeaders: isAndroid });
+                                return;
+                            }
+                        }
+                        finishOk();
+                    }, function () {
+                        finishOk();
+                    }, false, { dataType: 'text', headers: headers2, returnHeaders: isAndroid });
+                }, function () {
+                    finishErr('HDrezka: ошибка соединения с зеркалом');
+                }, post, { headers: headers, returnHeaders: isAndroid });
             }
         });
 
