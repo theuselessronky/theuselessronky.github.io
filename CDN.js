@@ -26,7 +26,7 @@
     var KEY_FILMIX_TOKEN = 'cdn_filmix_token';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
-    var FILMIX_APP_HOST = 'http://' + 'filmixapp.cyou';
+    var FILMIX_APP_HOST = 'https://' + 'filmixapp.cyou';
     var FILMIX_SITE_HOST = 'https://' + 'filmix.gg';
     var BASE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
     var FILMIX_UA = 'okhttp/3.10.0';
@@ -1623,6 +1623,7 @@ function getRezkaHeaders(customHost) {
         'Origin': host,
         'Referer': host + '/',
         'User-Agent': BASE_UA,
+        'X-Requested-With': 'XMLHttpRequest',
         'Cookie': getRezkaCookieStr()
     };
 }
@@ -1658,8 +1659,12 @@ function getRezkaStream(element, call, error) {
 
     var net = new Lampa.Reguest();
     net.timeout(10000);
-    net["native"](rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), function (json) {
+    net["native"](rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), function (rawRes) {
         if (destroyed) return;
+        var json = rawRes;
+        if (typeof json === 'string') {
+            try { json = JSON.parse(json); } catch (e) { json = null; }
+        }
         if (json && json.url) {
             var decoded = decodeRezkaStream(json.url);
             var parsed = parseZetflixPlaylistStr(decoded);
@@ -1674,7 +1679,10 @@ function getRezkaStream(element, call, error) {
             });
             var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
             var pick = pickQuality(qMap, pref);
-            if (!pick) return error();
+            if (!pick) {
+                Noty.show('HDrezka: не удалось разобрать ссылки потока', { time: 4000 });
+                return error();
+            }
             element.stream = pick.url;
             element.qualitys = qMap;
             call(element);
@@ -1682,16 +1690,18 @@ function getRezkaStream(element, call, error) {
             Noty.show('HDrezka: ' + json.message, { time: 4000 });
             error();
         } else {
+            Noty.show('HDrezka: пустой ответ сервера (проверьте куки)', { time: 4000 });
             error();
         }
-    }, function () {
-        if (!destroyed) error();
+    }, function (a) {
+        if (!destroyed) {
+            Noty.show('HDrezka ошибка сети: ' + (a && a.status ? a.status : 'таймаут'), { time: 4000 });
+            error();
+        }
     }, post, {
         withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')),
         headers: getRezkaHeaders()
     });
-    networks.push(net);
-}
 
 function renderRezkaEpisodes() {
     var mapped = [];
@@ -2558,19 +2568,28 @@ networks = null;
                     }
                 });
 
-				var fxDevEnc = 'param/User-Agent=' + encodeURIComponent(FILMIX_UA) + '/';
-					var net = new Lampa.Reguest();
-					net.timeout(10000);
-					net["native"](modProxyEnc2t(FILMIX_APP_HOST + '/api/v2/token_request' + filmixQueryParams(filmixState.devId, ''), fxDevEnc), function (found) {
-						if (found && found.status == 'ok') {
-						userToken = found.code;
-						userCode = found.user_code;
-						modal.find('.selector').text(userCode);
+                var fxDevEnc = 'param/User-Agent=' + encodeURIComponent(FILMIX_UA) + '/';
+                var reqCodeUrl = modProxyEnc2t(FILMIX_APP_HOST + '/api/v2/token_request' + filmixQueryParams(filmixState.devId, ''), fxDevEnc);
+                var net = new Lampa.Reguest();
+                net.timeout(10000);
+                net["native"](reqCodeUrl, function (rawFound) {
+                    var found = rawFound;
+                    if (typeof found === 'string') {
+                        try { found = JSON.parse(found); } catch (e) { found = null; }
+                    }
+                    if (found && found.status == 'ok' && found.user_code) {
+                        userToken = found.code;
+                        userCode = found.user_code;
+                        modal.find('.selector').text(userCode);
 
-					filmixPingTimer = setInterval(function () {
-							var netCheck = new Lampa.Reguest();
-							netCheck.timeout(8000);
-							netCheck["native"](modProxyEnc2t(FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, userToken), fxDevEnc), function (prof) {
+                        filmixPingTimer = setInterval(function () {
+                            var netCheck = new Lampa.Reguest();
+                            netCheck.timeout(8000);
+                            netCheck["native"](modProxyEnc2t(FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, userToken), fxDevEnc), function (rawProf) {
+                                var prof = rawProf;
+                                if (typeof prof === 'string') {
+                                    try { prof = JSON.parse(prof); } catch (e) { prof = null; }
+                                }
                                 if (prof && prof.user_data && prof.user_data.login) {
                                     clearInterval(filmixPingTimer);
                                     Storage.set(KEY_FILMIX_TOKEN, userToken);
@@ -2583,11 +2602,11 @@ networks = null;
                             }, function () { }, false, { headers: headers });
                         }, 5000);
                     } else {
-                        modal.find('.selector').text('Ошибка получения кода');
+                        modal.find('.selector').text('Ошибка: ' + (found && found.message ? found.message : 'пустой ответ'));
                         modal.find('.broadcast__scan').remove();
                     }
-                }, function () {
-                    modal.find('.selector').text('Ошибка сети Filmix');
+                }, function (a) {
+                    modal.find('.selector').text('Ошибка сети (' + (a && a.status ? a.status : 'нет ответа') + ')');
                     modal.find('.broadcast__scan').remove();
                 }, false, { headers: headers });
             }
