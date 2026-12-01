@@ -14,7 +14,6 @@
 
     var KEY_QUALITY = 'lordfilm_quality';   // предпочитаемое качество
     var KEY_SOURCE = 'lordfilm_source';     // выбранный источник
-    var KEY_MIRROR_COLLAPS = 'cdn_mirror_collaps';
     var KEY_MIRROR_ANILIBRIA = 'cdn_mirror_anilibria';
     var KEY_MIRROR_ANIMEVOST = 'cdn_mirror_animevost';
     var KEY_MIRROR_LORDFILM = 'cdn_mirror_lordfilm';
@@ -24,6 +23,7 @@
     var KEY_REZKA_PASS = 'cdn_rezka_password';
     var KEY_REZKA_COOKIE = 'cdn_rezka_cookie';
     var KEY_FILMIX_TOKEN = 'cdn_filmix_token';
+    var KEY_FILMIX_DEVID = 'cdn_filmix_devid';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
     var FILMIX_APP_HOST = 'https://' + 'filmixapp.cyou';
@@ -50,12 +50,6 @@
     function filmixQueryParams(devId, token) {
         return '?user_dev_id=' + devId + '&user_dev_name=Xiaomi&user_dev_token=' + (token == null ? '' : token) + '&user_dev_vendor=Xiaomi&user_dev_os=14&user_dev_apk=2.2.0&app_lang=ru-rRU';
     }
-    var KP_UNOFFICIAL_API = 'https://' + 'kinopoiskapiunofficial.' + 'tech';
-    var KP_PROXY = 'https://' + 'cors.kp556.' + 'workers.dev/';
-    var KP_KEYS = [
-        '8c8e1a50-6322-4135-8875-5d40a5420d86',
-        '2a4a0808-81a3-40ae-b5d3-d1e5c278e6d7'
-    ];
     var MOD_PROXY_1 = 'https://' + 'cors.nb557.' + 'workers.dev/';
     var MOD_PROXY_2 = 'https://' + 'cors.fx666.' + 'workers.dev/';
 
@@ -75,14 +69,6 @@
         return prox + 'enc2/' + encodeURIComponent(btoa((extraParams || '') + rawUrl)) + '/' + name + '?jacred.test';
     }
 
-    function getCollapsHosts() {
-        var custom = cleanBaseUrl(Storage.get(KEY_MIRROR_COLLAPS, ''), '');
-        var list = [];
-        if (custom) list.push(custom);
-        list.push('https://' + 'api.nextembed.ws');
-        list.push('https://' + 'api.kinogram.best');
-        return list;
-    }
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
     var PUB_SHIKIMORI = 3058;               // publisher id Shikimori
     var PUB = PUB_LORDFILM;
@@ -204,8 +190,9 @@
     function getText(url, call, error, post_data, customTimeout) {
         var net = new Lampa.Reguest();
         net.timeout(customTimeout || 4500);
-        net.silent(url, function (data) {
-            call(data);
+        var reqUrl = modProxyEnc2t(url, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/');
+        net["native"](reqUrl, function (data) {
+            call(typeof data === 'string' ? data : JSON.stringify(data));
         }, function (a, c) {
             if (error) error((a && a.status ? a.status : '') + ' ' + (c || ''));
         }, post_data || false, { dataType: 'text' });
@@ -895,34 +882,8 @@ function loadAnilibriaRelease(releaseId, fallbackTitle) {
         var isMovie = rel.type && rel.type.value === 'MOVIE' && rel.episodes.length === 1;
         var titleName = (rel.name && (rel.name.main || rel.name.english)) || fallbackTitle || '';
 
-        function buildAnilibriaMasterHls(ep) {
-            var lines = ['#EXTM3U', '#EXT-X-VERSION:3'];
-            if (ep.hls_1080) {
-                lines.push('#EXT-X-STREAM-INF:BANDWIDTH=4500000,RESOLUTION=1920x1080');
-                lines.push(ep.hls_1080);
-            }
-            if (ep.hls_720) {
-                lines.push('#EXT-X-STREAM-INF:BANDWIDTH=2200000,RESOLUTION=1280x720');
-                lines.push(ep.hls_720);
-            }
-            if (ep.hls_480) {
-                lines.push('#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480');
-                lines.push(ep.hls_480);
-            }
-            if (lines.length <= 2) return '';
-            var m3u8Text = lines.join('\n');
-            try {
-                if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
-                    return URL.createObjectURL(new Blob([m3u8Text], { type: 'application/vnd.apple.mpegurl' }));
-                }
-            } catch (e) { }
-            return 'data:application/vnd.apple.mpegurl;base64,' + btoa(unescape(encodeURIComponent(m3u8Text)));
-        }
-
         var mappedItems = rel.episodes.map(function (ep, idx) {
             var qMap = {};
-            var masterUrl = buildAnilibriaMasterHls(ep);
-            if (masterUrl) qMap['HLS'] = masterUrl;
             if (ep.hls_1080) qMap['1080p'] = ep.hls_1080;
             if (ep.hls_720) qMap['720p'] = ep.hls_720;
             if (ep.hls_480) qMap['480p'] = ep.hls_480;
@@ -1231,167 +1192,19 @@ function parseZetflixPlaylistStr(str) {
     return pl;
 }
 
-function searchCollaps(searchMovie) {
-    var title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
-    title = title.replace(/\s+\d{4}$/, '').trim();
-    var imdb = String(searchMovie.imdb_id || '').trim();
-    var kpId = !object.clarification && +searchMovie.kinopoisk_id ? String(+searchMovie.kinopoisk_id) : '';
-    var hosts = getCollapsHosts();
-    var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-
-    function tryEmbed(paths, pIdx, hIdx) {
-        if (hIdx >= hosts.length) {
-            return tryEmbed(paths, pIdx + 1, 0);
-        }
-        if (pIdx >= paths.length) {
-            return empty('По запросу (' + title + ') в Collaps нет результатов.');
-        }
-
-        var baseHost = hosts[hIdx];
-        var rawUrl = baseHost + '/embed/' + paths[pIdx];
-        var proxEnc = 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/ip/';
-        var reqUrl = modProxyEnc2t(rawUrl, proxEnc);
-        var headers = isAndroid ? { 'User-Agent': BASE_UA, 'Origin': baseHost, 'Referer': baseHost + '/' } : {};
-
-        var net = new Lampa.Reguest();
-        net.timeout(10000);
-        net["native"](reqUrl, function (str) {
-            if (destroyed) return;
-            var clean = String(str || '').replace(/\n/g, '');
-            var find = clean.match(/makePlayer\(({.*?})\);/);
-            var json = null;
-            try {
-                var one = 1;
-                if (find) json = (new Function('return ' + find[one]))();
-            } catch (e) { }
-
-            if (!json || (!json.playlist && !json.source)) {
-                return tryEmbed(paths, pIdx, hIdx + 1);
-            }
-
-            loading(false);
-            idKey = 'collaps:' + paths[pIdx];
-            var mappedItems = [];
-            var streamProxEnc = 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/param/Origin=' + encodeURIComponent(baseHost) + '/param/Referer=' + encodeURIComponent(baseHost + '/') + '/';
-
-            function buildCollapsStream(rawHls) {
-                var u = String(rawHls || '').trim();
-                if (!u) return '';
-                if (u.indexOf('//') === 0) u = 'https:' + u;
-                u += atob('JnZw');
-                return modProxyEnc2t(u, streamProxEnc);
-            }
-
-            if (json.playlist && json.playlist.seasons) {
-                json.playlist.seasons.sort(function (a, b) { return a.season - b.season; });
-                json.playlist.seasons.forEach(function (s) {
-                    (s.episodes || []).forEach(function (ep, eIdx) {
-                        var streamUrl = buildCollapsStream(ep.hls);
-                        if (!streamUrl) return;
-                        var voices = (ep.audio && ep.audio.names) ? ep.audio.names.filter(function (n) { return n && n !== 'delete'; }) : [];
-                        var voiceStr = voices.length ? voices.slice(0, 3).join(', ') : 'Мультизвук';
-                        var epNum = parseInt(ep.episode, 10) || (eIdx + 1);
-
-                        mappedItems.push({
-                            vkId: 'col_' + paths[pIdx] + '_s' + s.season + '_e' + epNum,
-                            season: parseInt(s.season, 10) || 1,
-                            episode: epNum,
-                            voiceStudio: voiceStr,
-                            voiceType: '',
-                            _directStream: streamUrl,
-                            _directQualities: { 'HLS': streamUrl }
-                        });
-                    });
-                });
-            } else if (json.source) {
-                var movieStream = buildCollapsStream(json.source.hls);
-                if (movieStream) {
-                    var mVoices = (json.source.audio && json.source.audio.names) ? json.source.audio.names.filter(function (n) { return n && n !== 'delete'; }) : [];
-                    var mVoiceStr = mVoices.length ? mVoices.slice(0, 3).join(', ') : (json.title || title);
-                    mappedItems.push({
-                        vkId: 'col_' + paths[pIdx] + '_movie',
-                        season: 1,
-                        episode: 1,
-                        voiceStudio: mVoiceStr,
-                        voiceType: '',
-                        _directStream: movieStream,
-                        _directQualities: { 'HLS': movieStream }
-                    });
-                }
-            }
-
-            if (!mappedItems.length) {
-                return tryEmbed(paths, pIdx, hIdx + 1);
-            }
-
-            buildExtract({
-                isSerial: Boolean(json.playlist && json.playlist.seasons),
-                titleName: json.title || title,
-                items: mappedItems
-            });
-
-            var zeroIdx = 0;
-            var entries = filtred();
-            entries.forEach(function (entry) {
-                var found = mappedItems.filter(function (m) { return m.vkId === entry.vkId; })[zeroIdx];
-                if (found) {
-                    entry.stream = found._directStream;
-                    entry.qualitys = found._directQualities;
-                }
-            });
-
-            append(entries);
-        }, function () {
-            if (!destroyed) tryEmbed(paths, pIdx, hIdx + 1);
-        }, false, { dataType: 'text', headers: headers });
-        networks.push(net);
+function getFilmixDevId() {
+    var id = String(Storage.get(KEY_FILMIX_DEVID, '') || '').trim();
+    if (!id || id.length !== 16) {
+        id = randomHex(16);
+        Storage.set(KEY_FILMIX_DEVID, id);
     }
-
-    if (kpId) {
-        return tryEmbed(['kp/' + encodeURIComponent(kpId)], 0, 0);
-    }
-
-    // Ищем KP ID через Kinopoisk Unofficial API (сначала по imdbId, затем по названию, перебирая ключи и прокси)
-    var kpEndpoints = [];
-    if (imdb) kpEndpoints.push('/api/v2.2/films?imdbId=' + encodeURIComponent(imdb));
-    if (title) kpEndpoints.push('/api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(title));
-
-    (function findKp(epIdx, keyIdx, useProx) {
-        if (epIdx >= kpEndpoints.length) {
-            return empty('Не удалось определить Kinopoisk ID для Collaps.');
-        }
-        if (keyIdx >= KP_KEYS.length) {
-            if (!useProx) return findKp(epIdx, 0, true);
-            return findKp(epIdx + 1, 0, false);
-        }
-
-        var kpUrl = (useProx ? KP_PROXY : '') + KP_UNOFFICIAL_API + kpEndpoints[epIdx];
-        var kpNet = new Lampa.Reguest();
-        kpNet.timeout(7000);
-        kpNet.silent(kpUrl, function (json) {
-            if (destroyed) return;
-            var list = (json && (json.items || json.films)) || [];
-            var z = 0;
-            var first = list[z];
-            var foundKp = first && (first.kinopoiskId || first.filmId);
-            if (foundKp) {
-                searchMovie.kinopoisk_id = foundKp;
-                return tryEmbed(['kp/' + encodeURIComponent(foundKp)], 0, 0);
-            }
-            findKp(epIdx + 1, 0, false);
-        }, function () {
-            if (!destroyed) findKp(epIdx, keyIdx + 1, useProx);
-        }, false, {
-            headers: { 'X-API-KEY': KP_KEYS[keyIdx] }
-        });
-        networks.push(kpNet);
-    })(0, 0, false);
+    return id;
 }
 
 var filmixState = {
     maxQuality: 480,
     checked: false,
-    devId: randomHex(16)
+    devId: getFilmixDevId()
 };
 
 function searchFilmix(searchMovie) {
@@ -1411,7 +1224,11 @@ function searchFilmix(searchMovie) {
         filmixState.checked = true;
         var netP = new Lampa.Reguest();
         netP.timeout(8000);
-		netP["native"](fxUrl(FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, token)), function (found) {
+        netP["native"](fxUrl(FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, token)), function (rawFound) {
+            var found = rawFound;
+            if (typeof found === 'string') {
+                try { found = JSON.parse(found); } catch (e) { found = null; }
+            }
             if (found && found.user_data) {
                 filmixState.maxQuality = 720;
                 if (found.user_data.is_pro) filmixState.maxQuality = 1080;
@@ -1665,17 +1482,50 @@ function getRezkaStream(element, call, error) {
         if (typeof json === 'string') {
             try { json = JSON.parse(json); } catch (e) { json = null; }
         }
-        if (json && json.url) {
-            var decoded = decodeRezkaStream(json.url);
-            var parsed = parseZetflixPlaylistStr(decoded);
-            var qMap = {};
-            var z = 0;
-            parsed.forEach(function (p) {
+     if (json && json.url) {
+         var streamUrl = json.url;
+         // Если ссылка не начинается с #, возможно это уже прямая ссылка или HLS
+         if (streamUrl.indexOf('#') !== 0) {
+             // Проверяем, не является ли это прямой ссылкой на m3u8 или mp4
+             if (streamUrl.indexOf('http') === 0) {
+                 // Пытаемся понять, это плейлист или файл
+                 if (streamUrl.indexOf('.m3u8') !== -1) {
+                     // Это HLS поток, создаем фейковый плейлист для совместимости с pickQuality
+                     var qMapDirect = { 'HLS': streamUrl };
+                     // Добавляем другие качества если они есть в json (иногда rezka присылает их отдельно)
+                     if (json.hls_1080) qMapDirect['1080p'] = json.hls_1080;
+                     if (json.hls_720) qMapDirect['720p'] = json.hls_720;
+                     
+                     var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+                     var pick = pickQuality(qMapDirect, pref);
+                     if (!pick) return error();
+                     
+                     element.stream = pick.url;
+                     element.qualitys = qMapDirect;
+                     return call(element);
+                 } else {
+                     // Прямая ссылка на файл (редко, но бывает)
+                     var qMapFile = { 'Auto': streamUrl };
+                     element.stream = streamUrl;
+                     element.qualitys = qMapFile;
+                     return call(element);
+                 }
+             }
+         }
+
+         // Стандартная обработка закодированного плейлиста Zetflix/Rezka
+         var decoded = decodeRezkaStream(streamUrl);
+         var parsed = parseZetflixPlaylistStr(decoded);
+         var qMap = {};
+         var z = 0;
+         parsed.forEach(function (p) {
                 var hlsLinks = p.links.filter(function (u) { return /\.m3u8$/i.test(u); });
                 var chosen = hlsLinks.length ? hlsLinks[z] : p.links[z];
                 var fixedUrl = String(chosen || '').replace(/^http:\/\//i, 'https://');
                 fixedUrl = fixedUrl.replace(/\/\/(stream\.voidboost\.(cc|top|link|club)|[^\/]*\.ukrtelcdn\.net)\//, '//femeretes.org/');
-                qMap[p.label] = fixedUrl;
+                var cleanLabel = String(p.label || '').replace(/\s+Ultra$/i, '').trim();
+                if (cleanLabel === '2160p') cleanLabel = '4K';
+                qMap[cleanLabel] = fixedUrl;
             });
             var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
             var pick = pickQuality(qMap, pref);
@@ -1698,10 +1548,10 @@ function getRezkaStream(element, call, error) {
             Noty.show('HDrezka ошибка сети: ' + (a && a.status ? a.status : 'таймаут'), { time: 4000 });
             error();
         }
-    }, post, {
-        withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')),
-        headers: getRezkaHeaders()
-    });
+	}, post, {
+		withCredentials: false,
+		headers: getRezkaHeaders()
+	});
     networks.push(net);
 }
 
@@ -2069,10 +1919,6 @@ this.search = function () {
         return searchRezka(searchMovie);
     }
 
-        if (currentSource === 'collaps') {
-        return searchCollaps(searchMovie);
-    }
-
     if (currentSource === 'animevost') {
         return searchAnimevost(searchMovie);
     }
@@ -2319,21 +2165,6 @@ networks = null;
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
             param: {
-                name: KEY_MIRROR_COLLAPS,
-                placeholder: 'Нажмите, чтобы ввести',
-                type: 'input',
-                values: '',
-                default: ''
-            },
-            field: {
-                name: 'Зеркало Collaps',
-                description: 'Необязательно. По умолчанию используются api.nextembed.ws и api.kinogram.best'
-            }
-        });
-
-        Lampa.SettingsApi.addParam({
-            component: 'lordfilm',
-            param: {
                 name: KEY_MIRROR_ANIMEVOST,
                 placeholder: 'Нажмите, чтобы ввести',
                 type: 'input',
@@ -2553,6 +2384,7 @@ networks = null;
                 var userToken = '';
                 var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
                 var headers = isAndroid ? { 'User-Agent': FILMIX_UA } : {};
+                var fxDevEnc = 'param/User-Agent=' + encodeURIComponent(FILMIX_UA) + '/';
                 var modal = $('<div><div class="broadcast__text">Введите код на странице ' + FILMIX_SITE_HOST + '/consoles в вашем аккаунте!</div><div class="broadcast__device selector" style="text-align: center">Ожидаем код...</div><br><div class="broadcast__scan"><div></div></div></div>');
 
                 Lampa.Modal.open({
@@ -2570,11 +2402,34 @@ networks = null;
                     }
                 });
 
-                var fxDevEnc = 'param/User-Agent=' + encodeURIComponent(FILMIX_UA) + '/';
-                var reqCodeUrl = modProxyEnc2t(FILMIX_APP_HOST + '/api/v2/token_request' + filmixQueryParams(filmixState.devId, ''), fxDevEnc);
-                var net = new Lampa.Reguest();
-                net.timeout(10000);
-                net["native"](reqCodeUrl, function (rawFound) {
+                var devId = getFilmixDevId();
+                var rawTokenUrl = FILMIX_APP_HOST + '/api/v2/token_request' + filmixQueryParams(devId, '');
+                var reqCodeUrl = modProxyEnc2t(rawTokenUrl, fxDevEnc);
+
+                function startFilmixPing(codeToken) {
+                    filmixPingTimer = setInterval(function () {
+                        var netCheck = new Lampa.Reguest();
+                        netCheck.timeout(8000);
+                        var profUrl = modProxyEnc2t(FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(devId, codeToken), fxDevEnc);
+                        netCheck["native"](profUrl, function (rawProf) {
+                            var prof = rawProf;
+                            if (typeof prof === 'string') {
+                                try { prof = JSON.parse(prof); } catch (e) { prof = null; }
+                            }
+                            if (prof && prof.user_data && prof.user_data.login) {
+                                clearInterval(filmixPingTimer);
+                                Storage.set(KEY_FILMIX_TOKEN, codeToken);
+                                filmixState.checked = false;
+                                Lampa.Modal.close();
+                                Noty.show('Filmix авторизован: ' + prof.user_data.login);
+                                if (Lampa.Params && filmixTokenParam.length) Lampa.Params.update(filmixTokenParam, [], null);
+                                Lampa.Controller.toggle('settings_component');
+                            }
+                        }, function () { }, false, { headers: headers });
+                    }, 5000);
+                }
+
+                function handleTokenResponse(rawFound, allowFallback) {
                     var found = rawFound;
                     if (typeof found === 'string') {
                         try { found = JSON.parse(found); } catch (e) { found = null; }
@@ -2583,33 +2438,34 @@ networks = null;
                         userToken = found.code;
                         userCode = found.user_code;
                         modal.find('.selector').text(userCode);
-
-                        filmixPingTimer = setInterval(function () {
-                            var netCheck = new Lampa.Reguest();
-                            netCheck.timeout(8000);
-                            netCheck["native"](modProxyEnc2t(FILMIX_APP_HOST + '/api/v2/user_profile' + filmixQueryParams(filmixState.devId, userToken), fxDevEnc), function (rawProf) {
-                                var prof = rawProf;
-                                if (typeof prof === 'string') {
-                                    try { prof = JSON.parse(prof); } catch (e) { prof = null; }
-                                }
-                                if (prof && prof.user_data && prof.user_data.login) {
-                                    clearInterval(filmixPingTimer);
-                                    Storage.set(KEY_FILMIX_TOKEN, userToken);
-                                    filmixState.checked = false;
-                                    Lampa.Modal.close();
-                                    Noty.show('Filmix авторизован: ' + prof.user_data.login);
-                                    if (Lampa.Params && filmixTokenParam.length) Lampa.Params.update(filmixTokenParam, [], null);
-                                    Lampa.Controller.toggle('settings_component');
-                                }
-                            }, function () { }, false, { headers: headers });
-                        }, 5000);
+                        startFilmixPing(userToken);
+                    } else if (allowFallback) {
+                        var netDirect = new Lampa.Reguest();
+                        netDirect.timeout(10000);
+                        netDirect.silent(rawTokenUrl, function (res2) {
+                            handleTokenResponse(res2, false);
+                        }, function (a2) {
+                            modal.find('.selector').text('Ошибка сети (' + (a2 && a2.status ? a2.status : 'нет ответа') + ')');
+                            modal.find('.broadcast__scan').remove();
+                        }, false, { headers: headers });
                     } else {
-                        modal.find('.selector').text('Ошибка: ' + (found && found.message ? found.message : 'пустой ответ'));
+                        var errText = (found && (found.message || found.error)) ? (found.message || found.error) : (typeof rawFound === 'string' && rawFound ? rawFound.slice(0, 60) : 'пустой ответ');
+                        modal.find('.selector').text('Ошибка: ' + errText);
                         modal.find('.broadcast__scan').remove();
                     }
+                }
+
+                var net = new Lampa.Reguest();
+                net.timeout(10000);
+                net["native"](reqCodeUrl, function (rawFound) {
+                    handleTokenResponse(rawFound, !isAndroid);
                 }, function (a) {
-                    modal.find('.selector').text('Ошибка сети (' + (a && a.status ? a.status : 'нет ответа') + ')');
-                    modal.find('.broadcast__scan').remove();
+                    if (!isAndroid) {
+                        handleTokenResponse(null, true);
+                    } else {
+                        modal.find('.selector').text('Ошибка сети (' + (a && a.status ? a.status : 'нет ответа') + ')');
+                        modal.find('.broadcast__scan').remove();
+                    }
                 }, false, { headers: headers });
             }
         });
