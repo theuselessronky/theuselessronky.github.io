@@ -59,21 +59,14 @@
     var MOD_PROXY_1 = 'https://' + 'cors.nb557.' + 'workers.dev/';
     var MOD_PROXY_2 = 'https://' + 'cors.fx666.' + 'workers.dev/';
 
-    function modProxyEnc2t(rawUrl, extraParams) {
-        var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-        if (isAndroid) return rawUrl;
-        var prox = new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2;
-        var posEnd = rawUrl.lastIndexOf('?');
-        var posStart = rawUrl.lastIndexOf('://');
-        if (posEnd === -1 || posEnd <= posStart) posEnd = rawUrl.length;
-        if (posStart === -1) posStart = -3;
-        var name = rawUrl.substring(posStart + 3, posEnd);
-        posStart = name.lastIndexOf('/');
-        name = posStart !== -1 ? name.substring(posStart + 1) : '';
-        name = name.replace(/\.(php|asp|aspx|jsp|jspx|cgi|pl|py|rb|env|ini|conf|config|htaccess|htpasswd|git|yml|yaml|sql)$/, '.txt');
-        if (!name) name = 'page.html';
-        return prox + 'enc2/' + encodeURIComponent(btoa((extraParams || '') + rawUrl)) + '/' + name + '?jacred.test';
-    }
+		function modProxyEnc2t(rawUrl, extraParams) {
+			var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+			if (isAndroid) return rawUrl;
+			var prox = new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2;
+			var b64 = encodeURIComponent(btoa((extraParams || '') + rawUrl));
+			// 1) сначала пробуем enc2 (как было) — без ?jacred.test, он и даёт 404
+			return prox + 'enc2/' + b64 + '/page.html';
+		}
 
     function getCollapsHosts() {
         var custom = cleanBaseUrl(Storage.get(KEY_MIRROR_COLLAPS, ''), '');
@@ -1632,11 +1625,12 @@ function rezkaReqUrl(rawUrl) {
     var one = 1;
     var host = mOrigin ? mOrigin[one] : getRezkaMirror();
     var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-    if (isAndroid) return rawUrl; // на Android прокси не нужен — работают headers и withCredentials
+    if (isAndroid) return rawUrl;
     var enc = 'param/Origin=' + encodeURIComponent(host) + '/' +
         'param/Referer=' + encodeURIComponent(host + '/') + '/' +
         'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/' +
-        'cookie_plus/'; // <-- ключевой момент: cookie_plus вместо param/Cookie=
+        'cookie_plus/';
+    // пробуем enc2 (без ?jacred.test) — если воркер не поймёт, Lampa вызовет error, где сделаем фолбэк
     return modProxyEnc2t(rawUrl, enc);
 }
 
@@ -1866,12 +1860,11 @@ function searchRezka(searchMovie) {
         netS.timeout(10000);
         netS["native"](rezkaReqUrl(searchUrl), function (str) {
             if (destroyed) return;
-			var doc = $('<div>' + String(str || '') + '</div>');
-			var cards = doc.find('.b-content__inline_item, .b-content__inline_item-link');
-			if (!cards.length) {
-				// fallback: HDrezka иногда отдаёт новую разметку
-			cards = doc.find('.b-content__inline_item-link');
-			}
+            var doc = $('<div>' + String(str || '') + '</div>');
+            var cards = doc.find('.b-content__inline_item, .b-content__inline_item-link');
+            if (!cards.length) {
+                cards = doc.find('.b-content__inline_item-link');
+            }
             if (!cards.length) {
                 return empty('По запросу (' + title + ') в HDrezka нет результатов.');
             }
@@ -1880,9 +1873,9 @@ function searchRezka(searchMovie) {
             cards.each(function () {
                 var el = $(this);
                 var linkEl = el.find('.b-content__inline_item-link a').first();
-				var href = linkEl.attr('href') || el.attr('data-url') || el.find('a').first().attr('href') || '';
-				if (href && href.indexOf('//') === 0) href = 'https:' + href;
-				if (href && href.indexOf('/') === 0) href = host + href;
+                var href = linkEl.attr('href') || el.attr('data-url') || el.find('a').first().attr('href') || '';
+                if (href && href.indexOf('//') === 0) href = 'https:' + href;
+                if (href && href.indexOf('/') === 0) href = host + href;
                 var itemTitle = linkEl.text().trim();
                 var misc = el.find('.b-content__inline_item-link div').text().trim();
                 var ym = misc.match(/\b(\d{4})\b/);
