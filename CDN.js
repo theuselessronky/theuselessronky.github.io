@@ -1702,6 +1702,8 @@ function getRezkaStream(element, call, error) {
         withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')),
         headers: getRezkaHeaders()
     });
+    networks.push(net);
+}
 
 function renderRezkaEpisodes() {
     var mapped = [];
