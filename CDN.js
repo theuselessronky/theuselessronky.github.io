@@ -1726,6 +1726,10 @@ function fetchRezkaVoiceEpisodes(call) {
     net.timeout(10000);
     net["native"](streamUrls[streamAttempt], function (rawRes) {
         if (destroyed) return;
+        var json = rawRes;
+        if (typeof json === 'string') {
+            try { json = JSON.parse(json); } catch (e) { json = null; }
+        }
         var sList = [], eList = [];
         if (json && json.seasons) {
             $('<ul>' + json.seasons + '</ul>').find('.b-simple_season__item').each(function () {
@@ -1742,9 +1746,17 @@ function fetchRezkaVoiceEpisodes(call) {
         rezkaState.episodes = eList;
         call();
     }, function () {
+        if (destroyed) return;
+        if (streamAttempt < streamUrls.length - 1) {
+            streamAttempt++;
+            return attemptStream();
+        }
         call();
     }, post, { withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')), headers: getRezkaHeaders() });
     networks.push(net);
+    }
+
+    attemptStream();
 }
 
 function searchRezka(searchMovie) {
@@ -1957,7 +1969,9 @@ function searchRezka(searchMovie) {
     function loadRezkaPage(pageUrl, activeHost) {
         activeHost = activeHost || host;
         if (pageUrl.indexOf('http') !== 0) pageUrl = activeHost + (pageUrl.charAt(0) === '/' ? '' : '/') + pageUrl;
-        fxAppGet('/api/v2/user_profile' + filmixQueryParams(filmixState.devId, token), function (rawFound) {
+        var netP = new Lampa.Reguest();
+        netP.timeout(10000);
+        netP["native"](rezkaReqUrl(pageUrl), function (str) {
             if (destroyed) return;
             loading(false);
             processRezkaPageHtml(str, activeHost);
