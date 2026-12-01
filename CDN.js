@@ -1153,7 +1153,8 @@ function searchAnimevost(searchMovie) {
     if (!title) return empty('Нет названия для поиска в AnimeVost.');
 
     var api = getAnimevostApi();
-    var net = getText(api + '/search', function (raw) {
+
+    function handleAnimevostResult(raw) {
         if (destroyed) return;
         var res;
         try { res = JSON.parse(raw); } catch (e) { res = null; }
@@ -1166,9 +1167,17 @@ function searchAnimevost(searchMovie) {
             return loadAnimevostRelease(items[z], title);
         }
         showAnimevostSimilars(items, title);
-    }, function () {
-        if (!destroyed) empty('API AnimeVost не ответил.');
-    }, 'name=' + encodeURIComponent(title), 8000);
+    }
+
+    function animevostFallback() {
+        if (destroyed) return;
+        var net2 = getText(modProxyEnc2t(api + '/search'), handleAnimevostResult, function () {
+            if (!destroyed) empty('API AnimeVost не ответил (резервный путь тоже).');
+        }, 'name=' + encodeURIComponent(title), 8000);
+        networks.push(net2);
+    }
+
+    var net = getText(api + '/search', handleAnimevostResult, animevostFallback, 'name=' + encodeURIComponent(title), 8000);
     networks.push(net);
 }
 
@@ -1368,12 +1377,9 @@ function searchFilmix(searchMovie) {
 
     checkProfile(function () {
         var cleanQ = title.replace(/[\s.,:;’'`!?]+/g, ' ').trim();
-        var sUrl = fxUrl(FILMIX_APP_HOST + '/api/v2/search' + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&story=' + encodeURIComponent(cleanQ));
-        var netS = new Lampa.Reguest();
-        netS.timeout(10000);
-        netS["native"](sUrl, function (list) {
+
+        function filmixFallback() {
             if (destroyed) return;
-            if (list && list instanceof Array && list.length) return showFilmixResults(list);
             // Запасной поиск через сайт filmix.gg (как в online_mod)
             var siteUrl = modProxyEnc2t(FILMIX_SITE_HOST + '/api/v2/suggestions?search_word=' + encodeURIComponent(cleanQ),
                 'param/Origin=' + encodeURIComponent(FILMIX_SITE_HOST) + '/param/Referer=' + encodeURIComponent(FILMIX_SITE_HOST + '/') + '/param/User-Agent=' + encodeURIComponent(BASE_UA) + '/');
@@ -1383,11 +1389,20 @@ function searchFilmix(searchMovie) {
                 if (destroyed) return;
                 showFilmixResults((json && json.posts) || []);
             }, function () {
-                if (!destroyed) empty('API Filmix не ответил.');
+                if (!destroyed) empty('API Filmix не ответил (резервный путь тоже).');
             }, false, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             networks.push(netSite);
+        }
+
+        var sUrl = fxUrl(FILMIX_APP_HOST + '/api/v2/search' + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&story=' + encodeURIComponent(cleanQ));
+        var netS = new Lampa.Reguest();
+        netS.timeout(10000);
+        netS["native"](sUrl, function (list) {
+            if (destroyed) return;
+            if (list && list instanceof Array && list.length) return showFilmixResults(list);
+            filmixFallback();
         }, function () {
-            if (!destroyed) empty('API Filmix не ответил.');
+            filmixFallback();
         }, false, { headers: headers });
         networks.push(netS);
     });
@@ -1863,6 +1878,13 @@ function searchRezka(searchMovie) {
         netS.timeout(10000);
         netS["native"](rezkaReqUrl(searchUrl), function (str) {
             if (destroyed) return;
+            var agHost = 'https://' + 'rezka.ag';
+            var looksLikeResults = /href="((?:https?:\/\/[^"]+)?\/\d+-[^"#?]+\.html)"/i.test(String(str || ''));
+            if (looksLikeResults) return processRezkaSearchHtml(str, targetHost);
+            // Ответ без ссылок на релизы (страница ошибки/404 зеркала) — пробуем резервное зеркало
+            if (allowAgFallback && targetHost !== agHost) {
+                return runRezkaSearch(agHost, false);
+            }
             processRezkaSearchHtml(str, targetHost);
         }, function () {
             if (destroyed) return;
