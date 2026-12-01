@@ -1658,52 +1658,40 @@ function getRezkaStream(element, call, error) {
     }
 
     var net = new Lampa.Reguest();
-net.timeout(10000);
-net["native"](rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), function (json) {
-    if (destroyed) return;
-    if (json && json.url) {
-        var decoded = decodeRezkaStream(json.url);
-        var parsed = parseZetflixPlaylistStr(decoded);
-        var qMap = {};
-        var z = 0;
-        parsed.forEach(function (p) {
-            var hlsLinks = p.links.filter(function (u) { return /\.m3u8$/i.test(u); });
-            var chosen = hlsLinks.length ? hlsLinks[z] : p.links[z];
-            qMap[p.label] = String(chosen || '').replace(/^http:\/\//i, 'https://');
-        });
-        var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
-        var pick = pickQuality(qMap, pref);
-        if (!pick) return error();
-        element.stream = pick.url;
-        element.qualitys = qMap;
-        call(element);
-    } else if (json && json.message) {
-        Noty.show('HDrezka: ' + json.message, { time: 4000 });
-        error();
-    } else {
-        error();
-    }
-}, function () {
-    if (!destroyed) error();
-}, post, {
-    withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')),
-    headers: getRezkaHeaders()
-});
-        // онлайн-мод показывает эту ошибку пользователю — HDrezka часто отвечает
-        // "Требуется авторизация" или "Ошибка запроса"
-        Noty.show('HDrezka: ' + json.message, { time: 4000 });
-        error();
-    } else {
-        error();
-    }
-}, function () {
-    if (!destroyed) error();
-}, post, {
-    withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')),
-    headers: getRezkaHeaders()
-});
-networks.push(net);
+    net.timeout(10000);
+    net["native"](rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), function (json) {
+        if (destroyed) return;
+        if (json && json.url) {
+            var decoded = decodeRezkaStream(json.url);
+            var parsed = parseZetflixPlaylistStr(decoded);
+            var qMap = {};
+            var z = 0;
+            parsed.forEach(function (p) {
+                var hlsLinks = p.links.filter(function (u) { return /\.m3u8$/i.test(u); });
+                var chosen = hlsLinks.length ? hlsLinks[z] : p.links[z];
+                qMap[p.label] = String(chosen || '').replace(/^http:\/\//i, 'https://');
+            });
+            var pref = forcedQuality || Storage.get(KEY_QUALITY, 'auto');
+            var pick = pickQuality(qMap, pref);
+            if (!pick) return error();
+            element.stream = pick.url;
+            element.qualitys = qMap;
+            call(element);
+        } else if (json && json.message) {
+            Noty.show('HDrezka: ' + json.message, { time: 4000 });
+            error();
+        } else {
+            error();
+        }
+    }, function () {
+        if (!destroyed) error();
+    }, post, {
+        withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')),
+        headers: getRezkaHeaders()
+    });
+    networks.push(net);
 }
+
 function renderRezkaEpisodes() {
     var mapped = [];
     var z = 0;
