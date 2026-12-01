@@ -65,10 +65,10 @@
     var MOD_PROXY_1 = 'https://' + 'cors.nb557.' + 'workers.dev/';
     var MOD_PROXY_2 = 'https://' + 'cors.fx666.' + 'workers.dev/';
 
-    function modProxyEnc2t(rawUrl, extraParams, force) {
+    function modProxyEnc2t(rawUrl, extraParams, force, pickProxy) {
         var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
         if (isAndroid && !force) return rawUrl;
-        var prox = new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2;
+        var prox = pickProxy === 1 ? MOD_PROXY_1 : pickProxy === 2 ? MOD_PROXY_2 : (new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2);
         var posEnd = rawUrl.lastIndexOf('?');
         var posStart = rawUrl.lastIndexOf('://');
         if (posEnd === -1 || posEnd <= posStart) posEnd = rawUrl.length;
@@ -1131,7 +1131,11 @@ function loadAnimevostRelease(item, fallbackTitle) {
     var net = getText(api + '/playlist', onLoad, function () {
         if (destroyed) return;
         var net2 = getText(modProxyEnc2t(api + '/playlist', '', true), onLoad, function () {
-            if (!destroyed) empty('Не удалось загрузить плейлист AnimeVost (резервный путь тоже).');
+            if (destroyed) return;
+            var net3 = getText(modProxyEnc2t(api + '/playlist', '', true, 2), onLoad, function () {
+                if (!destroyed) empty('Не удалось загрузить плейлист AnimeVost (резервные пути тоже).');
+            }, 'id=' + encodeURIComponent(item.id), 8000);
+            networks.push(net3);
         }, 'id=' + encodeURIComponent(item.id), 8000);
         networks.push(net2);
     }, 'id=' + encodeURIComponent(item.id), 8000);
@@ -1197,7 +1201,11 @@ function searchAnimevost(searchMovie) {
     function animevostFallback() {
         if (destroyed) return;
         var net2 = getText(modProxyEnc2t(api + '/search', '', true), handleAnimevostResult, function () {
-            if (!destroyed) empty('API AnimeVost не ответил (резервный путь тоже).');
+            if (destroyed) return;
+            var net3 = getText(modProxyEnc2t(api + '/search', '', true, 2), handleAnimevostResult, function () {
+                if (!destroyed) empty('API AnimeVost не ответил (оба прокси). Проверьте, открывается ли ' + api + ' с устройства, и впишите доступное зеркало в «Зеркало AnimeVost (Android)».');
+            }, 'name=' + encodeURIComponent(title), 8000);
+            networks.push(net3);
         }, 'name=' + encodeURIComponent(title), 8000);
         networks.push(net2);
     }
@@ -1453,13 +1461,38 @@ function searchFilmix(searchMovie) {
             networks.push(netSite);
         }
 
+        // Основной поиск (API) + всегда дополнительный запрос к сайту (suggestions) — объединяем результаты
+        var fxMerged = [];
+        var fxSeen = {};
+        var fxPending = 2;
+        function addFxResults(list) {
+            (list || []).forEach(function (it) {
+                if (it && it.id != null && !fxSeen[it.id]) {
+                    fxSeen[it.id] = true;
+                    fxMerged.push(it);
+                }
+            });
+            if (--fxPending <= 0) showFilmixResults(fxMerged);
+        }
+
         fxAppGet('/api/v2/search' + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&story=' + encodeURIComponent(cleanQ), function (list) {
             if (destroyed) return;
-            if (list && list instanceof Array && list.length) return showFilmixResults(list);
-            filmixFallback();
+            addFxResults(list instanceof Array ? list : []);
         }, function () {
-            filmixFallback();
+            if (!destroyed) addFxResults([]);
         }, 10000);
+
+        var siteUrl = modProxyEnc2t(FILMIX_SITE_HOST + '/api/v2/suggestions?search_word=' + encodeURIComponent(cleanQ),
+            'param/Origin=' + encodeURIComponent(FILMIX_SITE_HOST) + '/param/Referer=' + encodeURIComponent(FILMIX_SITE_HOST + '/') + '/param/User-Agent=' + encodeURIComponent(BASE_UA) + '/');
+        var netSite = new Lampa.Reguest();
+        netSite.timeout(10000);
+        netSite["native"](siteUrl, function (json) {
+            if (destroyed) return;
+            addFxResults((json && json.posts) || []);
+        }, function () {
+            if (!destroyed) addFxResults([]);
+        }, false, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        networks.push(netSite);
     });
 }
 
@@ -1492,9 +1525,20 @@ var rezkaState = {
     voiceData: {}
 };
 
+var rezkaSessionCookies = null;
+
 function getRezkaCookieStr() {
     var cookie = String(Storage.get(KEY_REZKA_COOKIE, '') || '').trim();
-    if (cookie.indexOf('PHPSESSID=') === -1) cookie = 'PHPSESSID=' + randomId(26) + (cookie ? '; ' + cookie : '');
+    var hasSess = cookie.indexOf('PHPSESSID=') !== -1;
+    (rezkaSessionCookies || []).forEach(function (c) {
+        var name = String(c).split('=')[0];
+        if (!name) return;
+        var re = new RegExp('(^|;\\s*)' + name + '=[^;]*');
+        if (re.test(cookie)) cookie = cookie.replace(re, '$1' + c);
+        else if (name === 'PHPSESSID') { if (!hasSess) { cookie = c + (cookie ? '; ' + cookie : ''); hasSess = true; } }
+        else cookie = cookie ? cookie + '; ' + c : c;
+    });
+    if (!hasSess) cookie = 'PHPSESSID=' + randomId(26) + (cookie ? '; ' + cookie : '');
     return cookie;
 }
 
@@ -1971,8 +2015,16 @@ function searchRezka(searchMovie) {
         if (pageUrl.indexOf('http') !== 0) pageUrl = activeHost + (pageUrl.charAt(0) === '/' ? '' : '/') + pageUrl;
         var netP = new Lampa.Reguest();
         netP.timeout(10000);
-        netP["native"](rezkaReqUrl(pageUrl), function (str) {
+        netP["native"](rezkaReqUrl(pageUrl), function (str, respHeaders) {
             if (destroyed) return;
+            // Запоминаем cookies сессии, чтобы get_cdn_series шёл в той же сессии (иначе favs невалиден)
+            (function (h) {
+                if (!h) return;
+                var s = typeof h === 'string' ? h : (h['set-cookie'] || h['Set-Cookie'] || '');
+                var names = String(s).match(/[^=;\s]+=[^;,]*/g) || [];
+                var picked = names.filter(function (c) { return /^(PHPSESSID|dle_user_id|dle_password|dle_name|dle_newpm)=/.test(c); }).map(function (c) { return c.trim(); });
+                if (picked.length) rezkaSessionCookies = picked;
+            })(respHeaders);
             loading(false);
             processRezkaPageHtml(str, activeHost);
         }, function () {
@@ -1983,7 +2035,7 @@ function searchRezka(searchMovie) {
                 return loadRezkaPage(altUrl, alt);
             }
             empty('Страница HDrezka не ответила (проверьте зеркало в настройках).');
-        }, false, { dataType: 'text', withCredentials: isAndroid, headers: headers });
+        }, false, { dataType: 'text', withCredentials: isAndroid, headers: headers, returnHeaders: true });
         networks.push(netP);
     }
 
@@ -2568,15 +2620,12 @@ networks = null;
                 });
 
                 var devId = filmixState.devId;
-                var rawTokenUrl = filmixAppHost() + '/api/v2/token_request' + filmixQueryParams(devId, '');
-                var reqCodeUrl = modProxyEnc2t(rawTokenUrl, fxDevEnc);
 
                 function startFilmixPing(codeToken) {
                     filmixPingTimer = setInterval(function () {
                         var netCheck = new Lampa.Reguest();
                         netCheck.timeout(8000);
-                        var profUrl = modProxyEnc2t(filmixAppHost() + '/api/v2/user_profile' + filmixQueryParams(devId, codeToken), fxDevEnc);
-                        netCheck["native"](profUrl, function (rawProf) {
+                        fxAppGet('/api/v2/user_profile' + filmixQueryParams(devId, codeToken), function (rawProf) {
                             var prof = rawProf;
                             if (typeof prof === 'string') {
                                 try { prof = JSON.parse(prof); } catch (e) { prof = null; }
@@ -2590,7 +2639,7 @@ networks = null;
                                 if (Lampa.Params && filmixTokenParam.length) Lampa.Params.update(filmixTokenParam, [], null);
                                 Lampa.Controller.toggle('settings_component');
                             }
-                        }, function () { }, false, { headers: headers });
+                        }, function () { }, 8000);
                     }, 5000);
                 }
 
@@ -2620,18 +2669,12 @@ networks = null;
                     }
                 }
 
-                var net = new Lampa.Reguest();
-                net.timeout(10000);
-                net["native"](reqCodeUrl, function (rawFound) {
-                    handleTokenResponse(rawFound, !isAndroid);
+                fxAppGet('/api/v2/token_request' + filmixQueryParams(devId, ''), function (rawFound) {
+                    handleTokenResponse(rawFound, false);
                 }, function (a) {
-                    if (!isAndroid) {
-                        handleTokenResponse(null, true);
-                    } else {
-                        modal.find('.selector').text('Ошибка сети (' + (a && a.status ? a.status : 'нет ответа') + ')');
-                        modal.find('.broadcast__scan').remove();
-                    }
-                }, false, { headers: headers });
+                    modal.find('.selector').text('Ошибка сети (' + (a && a.status ? a.status : 'нет ответа') + ')');
+                    modal.find('.broadcast__scan').remove();
+                }, 10000);
             }
         });
     }
