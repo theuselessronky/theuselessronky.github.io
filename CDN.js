@@ -16,6 +16,7 @@
     var KEY_SOURCE = 'lordfilm_source';     // выбранный источник
     var KEY_MIRROR_ANILIBRIA = 'cdn_mirror_anilibria';
     var KEY_MIRROR_ANIMEVOST = 'cdn_mirror_animevost';
+    var KEY_MIRROR_ANIMEVOST_ANDROID = 'cdn_mirror_animevost_android';
     var KEY_MIRROR_LORDFILM = 'cdn_mirror_lordfilm';
     var KEY_MIRROR_SHIKIMORI = 'cdn_mirror_shikimori';
     var KEY_REZKA_MIRROR = 'cdn_rezka_mirror';
@@ -32,8 +33,8 @@
     var filmixHostIdx = 0;
 
     function getFilmixHosts() {
-        var first = cleanBaseUrl(Storage.get(KEY_MIRROR_FILMIX, ''), FILMIX_SITE_HOST);
-        return [first, FILMIX_SITE_HOST, FILMIX_APP_HOSTS[0], FILMIX_APP_HOSTS[1]].filter(function (h, i, a) { return a.indexOf(h) === i; });
+        var first = cleanBaseUrl(Storage.get(KEY_MIRROR_FILMIX, ''), FILMIX_APP_HOSTS[1]);
+        return [first, FILMIX_APP_HOSTS[1], FILMIX_APP_HOSTS[0], 'https://' + 'fxapp.biz'].filter(function (h, i, a) { return a.indexOf(h) === i; });
     }
 
     function filmixAppHost() {
@@ -92,7 +93,9 @@
     }
 
     function getAnimevostApi() {
-        var base = cleanBaseUrl(Storage.get(KEY_MIRROR_ANIMEVOST, ''), 'https://' + 'api.animevost.org');
+        var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+        var mirrorKey = isAndroid && String(Storage.get(KEY_MIRROR_ANIMEVOST_ANDROID, '') || '').trim() ? KEY_MIRROR_ANIMEVOST_ANDROID : KEY_MIRROR_ANIMEVOST;
+        var base = cleanBaseUrl(Storage.get(mirrorKey, ''), 'https://' + 'api.animevost.org');
         return base.indexOf('/v1') !== -1 ? base : base + '/v1';
     }
 
@@ -1262,8 +1265,7 @@ function searchFilmix(searchMovie) {
                 if (found.user_data.is_pro_plus) filmixState.maxQuality = 2160;
             }
             done();
-        }, function () { done(); }, false, { headers: headers });
-        networks.push(netP);
+        }, function () { done(); }, 8000);
     }
 
     var fxProxEnc = 'param/User-Agent=' + encodeURIComponent(FILMIX_UA) + '/';
@@ -1275,9 +1277,23 @@ function searchFilmix(searchMovie) {
         net.timeout(timeout || 10000);
 
         var hosts = getFilmixHosts();
+        function tryProxied() {
+            // последний резерв: принудительный прокси (нужен на Android, когда домены API не отвечают напрямую)
+            if (!isAndroid) {
+                if (error) error();
+                return;
+            }
+            net["native"](modProxyEnc2t(hosts[0] + suffix, fxProxEnc, true), function (data) {
+                if (destroyed) return;
+                filmixHostIdx = 0;
+                success(data);
+            }, function () {
+                if (error) error();
+            }, false, { headers: reqHeaders });
+        }
         function tryHost(i) {
             if (i >= hosts.length) {
-                if (error) error();
+                tryProxied();
                 return;
             }
             net["native"](fxUrl(hosts[i] + suffix), function (data) {
@@ -1294,9 +1310,7 @@ function searchFilmix(searchMovie) {
     }
 
     function openPost(postId) {
-        var netPost = new Lampa.Reguest();
-        netPost.timeout(12000);
-        netPost["native"](fxUrl(filmixAppHost() + '/api/v2/post/' + postId + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb')), function (found) {
+        fxAppGet('/api/v2/post/' + postId + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb'), function (found) {
             if (destroyed) return;
             loading(false);
             var pl = (found && found.player_links) || {};
@@ -1388,8 +1402,7 @@ function searchFilmix(searchMovie) {
             append(entries);
         }, function () {
             if (!destroyed) empty('Filmix не ответил при загрузке релиза.');
-        }, false, { headers: headers });
-        networks.push(netPost);
+        }, 12000);
     }
 
     function showFilmixResults(list) {
@@ -1440,17 +1453,13 @@ function searchFilmix(searchMovie) {
             networks.push(netSite);
         }
 
-        var sUrl = fxUrl(filmixAppHost() + '/api/v2/search' + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&story=' + encodeURIComponent(cleanQ));
-        var netS = new Lampa.Reguest();
-        netS.timeout(10000);
-        netS["native"](sUrl, function (list) {
+        fxAppGet('/api/v2/search' + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb') + '&story=' + encodeURIComponent(cleanQ), function (list) {
             if (destroyed) return;
             if (list && list instanceof Array && list.length) return showFilmixResults(list);
             filmixFallback();
         }, function () {
             filmixFallback();
-        }, false, { headers: headers });
-        networks.push(netS);
+        }, 10000);
     });
 }
 
@@ -1514,6 +1523,17 @@ function rezkaReqUrl(rawUrl) {
 		return modProxyEnc2t(rawUrl, enc);
 }
 
+function rezkaForceUrl(rawUrl) {
+    // прокси в обход ограничений: резерв, если прямой запрос не сработал
+    var mOrigin = String(rawUrl || '').match(/^(https?:\/\/[^\/]+)/i);
+    var host = mOrigin ? mOrigin[1] : getRezkaMirror();
+    var enc = 'param/Origin=' + encodeURIComponent(host) + '/' +
+        'param/Referer=' + encodeURIComponent(host + '/') + '/' +
+        'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/' +
+        'param/Cookie=' + encodeURIComponent(getRezkaCookieStr()) + '/';
+    return modProxyEnc2t(rawUrl, enc, true);
+}
+
 function getRezkaStream(element, call, error) {
     if (element.stream) return call(element);
     var host = rezkaState.host || getRezkaMirror();
@@ -1531,9 +1551,25 @@ function getRezkaStream(element, call, error) {
             '&favs=' + encodeURIComponent(rezkaState.favs) + '&action=get_movie';
     }
 
+    var streamAttempt = 0;
+    var streamUrls = [rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now())];
+    var streamForced = rezkaForceUrl(host + '/ajax/get_cdn_series/?t=' + Date.now());
+    if (streamForced !== streamUrls[0]) streamUrls.push(streamForced);
+
+    function retryStream(status) {
+        if (destroyed) return;
+        if (streamAttempt < streamUrls.length - 1) {
+            streamAttempt++;
+            return attemptStream();
+        }
+        Noty.show('HDrezka: не удалось получить поток (' + (status || 'сервер не отвечает; проверьте куки/зеркало') + ')', { time: 4000 });
+        error();
+    }
+
+    function attemptStream() {
     var net = new Lampa.Reguest();
     net.timeout(10000);
-    net["native"](rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), function (rawRes) {
+    net["native"](streamUrls[streamAttempt], function (rawRes) {
         if (destroyed) return;
         var json = rawRes;
         if (typeof json === 'string') {
@@ -1597,19 +1633,18 @@ function getRezkaStream(element, call, error) {
             Noty.show('HDrezka: ' + json.message, { time: 4000 });
             error();
         } else {
-            Noty.show('HDrezka: пустой ответ сервера (проверьте куки)', { time: 4000 });
-            error();
+            retryStream();
         }
     }, function (a) {
-        if (!destroyed) {
-            Noty.show('HDrezka ошибка сети: ' + (a && a.status ? a.status : 'таймаут'), { time: 4000 });
-            error();
-        }
+        retryStream(a && a.status);
 	}, post, {
 		withCredentials: false,
 		headers: getRezkaHeaders()
 	});
     networks.push(net);
+    }
+
+    attemptStream();
 }
 
 function renderRezkaEpisodes() {
@@ -1671,9 +1706,25 @@ function fetchRezkaVoiceEpisodes(call) {
     }
     var host = rezkaState.host || getRezkaMirror();
     var post = 'id=' + encodeURIComponent(rezkaState.filmId) + '&translator_id=' + encodeURIComponent(vObj.id) + '&favs=' + encodeURIComponent(rezkaState.favs) + '&action=get_episodes';
+    var streamAttempt = 0;
+    var streamUrls = [rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now())];
+    var streamForced = rezkaForceUrl(host + '/ajax/get_cdn_series/?t=' + Date.now());
+    if (streamForced !== streamUrls[0]) streamUrls.push(streamForced);
+
+    function retryStream(status) {
+        if (destroyed) return;
+        if (streamAttempt < streamUrls.length - 1) {
+            streamAttempt++;
+            return attemptStream();
+        }
+        Noty.show('HDrezka: не удалось получить поток (' + (status || 'сервер не отвечает; проверьте куки/зеркало') + ')', { time: 4000 });
+        error();
+    }
+
+    function attemptStream() {
     var net = new Lampa.Reguest();
     net.timeout(10000);
-	net["native"](rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), function (json) {
+    net["native"](streamUrls[streamAttempt], function (rawRes) {
         if (destroyed) return;
         var sList = [], eList = [];
         if (json && json.seasons) {
@@ -1906,9 +1957,7 @@ function searchRezka(searchMovie) {
     function loadRezkaPage(pageUrl, activeHost) {
         activeHost = activeHost || host;
         if (pageUrl.indexOf('http') !== 0) pageUrl = activeHost + (pageUrl.charAt(0) === '/' ? '' : '/') + pageUrl;
-        var netP = new Lampa.Reguest();
-        netP.timeout(10000);
-        netP["native"](rezkaReqUrl(pageUrl), function (str) {
+        fxAppGet('/api/v2/user_profile' + filmixQueryParams(filmixState.devId, token), function (rawFound) {
             if (destroyed) return;
             loading(false);
             processRezkaPageHtml(str, activeHost);
@@ -1924,31 +1973,26 @@ function searchRezka(searchMovie) {
         networks.push(netP);
     }
 
-    function runRezkaSearch(targetHost, allowAgFallback) {
+    function runRezkaSearch(targetHost, fallbackStage) {
         var searchUrl = targetHost + '/search/?do=search&subaction=search&q=' + encodeURIComponent(modCleanTitle(title));
         var netS = new Lampa.Reguest();
         netS.timeout(10000);
+        var nextHost = fallbackStage === 'ag' ? ('https://' + 'rezka.ag') : fallbackStage === 'kvk' ? ('https://' + 'kvk.zone') : '';
         netS["native"](rezkaReqUrl(searchUrl), function (str) {
             if (destroyed) return;
-            var agHost = 'https://' + 'rezka.ag';
             var looksLikeResults = /href="((?:https?:\/\/[^"]+)?\/\d+-[^"#?]+\.html)"/i.test(String(str || ''));
             if (looksLikeResults) return processRezkaSearchHtml(str, targetHost);
-            // Ответ без ссылок на релизы (страница ошибки/404 зеркала) — пробуем резервное зеркало
-            if (allowAgFallback && targetHost !== agHost) {
-                return runRezkaSearch(agHost, false);
-            }
+            // Ответ без ссылок на релизы (ошибка/404/челлендж зеркала) — пробуем резервные зеркала по цепочке
+            if (nextHost) return runRezkaSearch(nextHost, fallbackStage === 'ag' ? 'kvk' : '');
             processRezkaSearchHtml(str, targetHost);
         }, function () {
             if (destroyed) return;
-            var agHost = 'https://' + 'rezka.ag';
-            if (allowAgFallback && targetHost !== agHost) {
-                return runRezkaSearch(agHost, false);
-            }
+            if (nextHost) return runRezkaSearch(nextHost, fallbackStage === 'ag' ? 'kvk' : '');
             empty('Поиск HDrezka не ответил (проверьте зеркало в настройках).');
         }, false, { dataType: 'text', withCredentials: false, headers: headers });
         networks.push(netS);
     }
-    runRezkaSearch(host, true);
+    runRezkaSearch(host, 'ag');
 }
 
 function changeSource(newSource) {
@@ -2263,6 +2307,20 @@ networks = null;
                 description: 'Домен API AnimeVost (по умолчанию https://api.animevost.org)'
             }
         });
+        Lampa.SettingsApi.addParam({
+            component: 'lordfilm',
+            param: {
+                name: KEY_MIRROR_ANIMEVOST_ANDROID,
+                placeholder: 'Нажмите, чтобы ввести',
+                type: 'input',
+                values: '',
+                default: ''
+            },
+            field: {
+                name: 'Зеркало AnimeVost (Android)',
+                description: 'Отдельный домен API для Android; если пусто — берётся общее зеркало выше'
+            }
+        });
 
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
@@ -2455,8 +2513,8 @@ networks = null;
 
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
-            param: { name: KEY_MIRROR_FILMIX, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: 'https://' + 'filmix.gg' },
-            field: { name: 'Зеркало Filmix', description: 'Домен API Filmix (по умолчанию https://filmix.gg); остальные домены пробуются как резерв' }
+            param: { name: KEY_MIRROR_FILMIX, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: 'http://' + 'filmixapp.cyou' },
+            field: { name: 'Зеркало Filmix', description: 'API-домен Filmix: filmixapp.cyou, filmixapp.vip или fxapp.biz. Сайт filmix.gg — не API, вписывать его не нужно' }
         });
 
         // --- Настройки Filmix ---
