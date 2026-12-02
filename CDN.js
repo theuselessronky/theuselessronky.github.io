@@ -30,6 +30,7 @@
     var KEY_FILMIX_TOKEN = 'cdn_filmix_token';
     var KEY_FILMIX_DEVID = 'cdn_filmix_devid';
     var KEY_MIRROR_FILMIX = 'cdn_mirror_filmix';
+    var KEY_FILMIX_GOODHOST = 'cdn_filmix_goodhost';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
     var FILMIX_APP_HOSTS = ['https://' + 'filmixapp.vip', 'http://' + 'filmixapp.cyou'];
@@ -66,12 +67,18 @@
     };
 
     function getRezkaMirror() {
+        var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+        var dft = isAndroid ? 'https://' + 'rezka.fi' : 'https://' + 'rezka.ag';
         var saved = cleanBaseUrl(Storage.get(KEY_REZKA_MIRROR, ''), '');
         var dead = ['hdrezka.sb', 'rezkafilm.co'];
         for (var d = 0; d < dead.length; d++) {
-            if (saved.indexOf(dead[d]) !== -1) { console.warn('[CDN] rezka: зеркало ' + dead[d] + ' мёртвое, беру rezka.ag'); return 'https://' + 'rezka.ag'; }
+            if (saved.indexOf(dead[d]) !== -1) { console.warn('[CDN] rezka: зеркало ' + dead[d] + ' мёртвое, беру ' + dft); return dft; }
         }
-        return saved || 'https://' + 'rezka.ag';
+        if (!isAndroid && saved.indexOf('rezka.fi') !== -1) {
+            console.warn('[CDN] rezka: rezka.fi не отвечает через прокси на вебе, беру rezka.ag');
+            return 'https://' + 'rezka.ag';
+        }
+        return saved || dft;
     }
 
     function filmixQueryParams(devId, token) {
@@ -115,6 +122,7 @@
     }
 
     var ANIMEVOST_API_FALLBACKS = [
+        'https://' + 'api.animevost.org/v1',
         'https://' + 'api.vost.pw/v1',
         'https://' + 'api.v7.vost.pw/v1',
         'https://' + 'api.animevost-rf.com/v1',
@@ -905,7 +913,7 @@ _this.start(true);
 }
 
 function loadAnilibriaRelease(releaseId, fallbackTitle) {
-    var relUrl = getAnilibriaApi() + '/anime/releases/' + encodeURIComponent(releaseId);
+    var relUrl = getAnilibriaApi() + '/anime/releases/' + encodeURIComponent(releaseId) + '?_cd=' + Date.now();
     var netRel = getJson(relUrl, function (rel) {
         if (destroyed) return;
         loading(false);
@@ -970,8 +978,7 @@ function showAnilibriaSimilars(items, fallbackTitle) {
         var altTitle = (c.name && c.name.english && c.name.english !== mainTitle) ? c.name.english : '';
         var info = [];
         if (altTitle) info.push(altTitle);
-        if (c.episodes_total) info.push((Lampa.Lang.translate('online_mod_episodes_count') || 'Эпизодов') + ': ' + c.episodes_total);
-
+        if (c.episodes_total) info.push('Эпизодов: ' + c.episodes_total);
         var folder = Lampa.Template.get('cdn_mod_folder', {
             title: mainTitle,
             quality: c.year ? String(c.year).slice(0, 4) : '----',
@@ -1031,7 +1038,7 @@ function searchAnilibria(searchMovie) {
     if (searchMovie.original_title) orig_titles.push(searchMovie.original_title);
     if (searchMovie.original_name) orig_titles.push(searchMovie.original_name);
 
-var url = getAnilibriaApi() + '/app/search/releases?query=' + encodeURIComponent(select_title);
+var url = getAnilibriaApi() + '/app/search/releases?query=' + encodeURIComponent(select_title) + '&_cd=' + Date.now();
     var net = getJson(url, function (items) {
         if (destroyed) return;
         if (items && items.length && items.forEach) {
@@ -1317,9 +1324,13 @@ function searchFilmix(searchMovie) {
         var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
         var reqHeaders = isAndroid ? { 'User-Agent': FILMIX_UA } : {};
         var net = new Lampa.Reguest();
-        net.timeout(timeout || 10000);
-
+        net.timeout(timeout || 8000);
         var hosts = getFilmixHosts();
+        var goodHost = String(Storage.get(KEY_FILMIX_GOODHOST, '') || '').trim();
+        if (goodHost) {
+            hosts = hosts.filter(function (h) { return h !== goodHost; });
+            hosts.unshift(goodHost);
+        }
         function tryProxied() {
             // последний резерв: принудительный прокси (нужен на Android, когда домены API не отвечают напрямую)
             if (!isAndroid) {
@@ -1342,6 +1353,7 @@ function searchFilmix(searchMovie) {
             net["native"](fxUrl(hosts[i] + suffix), function (data) {
                 if (destroyed) return;
                 filmixHostIdx = i; // запоминаем рабочий хост
+                Storage.set(KEY_FILMIX_GOODHOST, hosts[i]);
                 success(data);
             }, function () {
                 tryHost(i + 1);
@@ -1522,7 +1534,9 @@ function searchFilmix(searchMovie) {
             if (!destroyed) addFxResults([]);
         }, 10000);
 
-        requestSuggestions(FILMIX_SITE_HOST + '/api/v2/suggestions?search_word=' + encodeURIComponent(cleanQ), false);
+        var fxAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
+        var sugEnc = 'param/Origin=' + encodeURIComponent(FILMIX_SITE_HOST) + '/param/Referer=' + encodeURIComponent(FILMIX_SITE_HOST + '/') + '/param/User-Agent=' + encodeURIComponent(BASE_UA) + '/';
+        requestSuggestions(modProxyEnc2t(FILMIX_SITE_HOST + '/api/v2/suggestions?search_word=' + encodeURIComponent(cleanQ), sugEnc, fxAndroid), fxAndroid);
     });
 }
 
@@ -2076,6 +2090,18 @@ function searchRezka(searchMovie) {
             })(respHeaders);
             loading(false);
             processRezkaPageHtml(str, activeHost);
+            // favs не извлекся (зеркало отдало урезанный HTML) — один повтор той же страницы через принудительный прокси
+            if (!rezkaState.favs && !rezkaPageTried['favs:' + pageUrl]) {
+                rezkaPageTried['favs:' + pageUrl] = true;
+                console.warn('[CDN] rezka: favs не найден, повтор страницы через прокси');
+                var netF = new Lampa.Reguest();
+                netF.timeout(12000);
+                netF["native"](rezkaForceUrl(pageUrl), function (str2) {
+                    if (destroyed) return;
+                    processRezkaPageHtml(str2, activeHost);
+                }, function () { }, false, { dataType: 'text', headers: getRezkaHeaders() });
+                networks.push(netF);
+            }
         }, function () {
             if (destroyed) return;
             var tryHosts = ['https://' + 'rezka.ag', 'https://' + 'kvk.zone'];
