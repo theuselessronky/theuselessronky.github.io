@@ -883,10 +883,10 @@ viewed.push(hash);
 item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
 Lampa.Storage.set('online_view', viewed);
 }
-}, function () {
+}, function (err) {
 element.loading = false;
 loading(false);
-Noty.show(sourceTitle(currentSource) + ': не удалось получить поток', { time: 4000 });
+Noty.show(sourceTitle(currentSource) + ': не удалось получить поток' + (err ? ' (' + String(err).trim() + ')' : ''), { time: 4000 });
 });
 
 }).on('hover:focus', function (e) {
@@ -1794,8 +1794,9 @@ function fetchRezkaVoiceEpisodes(call) {
             streamAttempt++;
             return attemptStream();
         }
-        Noty.show('HDrezka: не удалось получить поток (' + (status || 'сервер не отвечает; проверьте куки/зеркало') + ')', { time: 4000 });
-        error();
+        console.warn('[CDN] rezka episodes: все попытки не удались, последний статус:', status);
+        Noty.show('HDrezka: не удалось получить серии (' + (status || 'сервер не отвечает; проверьте куки/зеркало') + ')', { time: 4000 });
+        call();
     }
 
     function attemptStream() {
@@ -2475,8 +2476,8 @@ networks = null;
         // --- Настройки HDrezka ---
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
-            param: { name: KEY_REZKA_MIRROR, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: 'https://' + 'rezka.fi' },
-            field: { name: 'Зеркало HDrezka', description: 'Рабочее зеркало HDrezka (по умолчанию https://rezka.fi)' }
+            param: { name: KEY_REZKA_MIRROR, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: 'https://' + 'rezka.ag' },
+            field: { name: 'Зеркало HDrezka', description: 'Рабочее зеркало HDrezka (по умолчанию https://rezka.ag)' }
         });
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
