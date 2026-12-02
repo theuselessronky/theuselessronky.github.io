@@ -32,6 +32,7 @@
     var KEY_MIRROR_FILMIX = 'cdn_mirror_filmix';
     var KEY_FILMIX_GOODHOST = 'cdn_filmix_goodhost';
     var KEY_ANIMEVOST_GOODHOST = 'cdn_animevost_goodhost';
+    var KEY_REZKA_GOODHOST = 'cdn_rezka_goodhost';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
     var FILMIX_APP_HOSTS = ['https://' + 'filmixapp.vip', 'http://' + 'filmixapp.cyou'];
@@ -71,15 +72,17 @@
         var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
         var dft = isAndroid ? 'https://' + 'rezka.fi' : 'https://' + 'rezka.ag';
         var saved = cleanBaseUrl(Storage.get(KEY_REZKA_MIRROR, ''), '');
+        var good = cleanBaseUrl(Storage.get(KEY_REZKA_GOODHOST, ''), '');
+        var pick = good || saved || dft;
         var dead = ['hdrezka.sb', 'rezkafilm.co'];
         for (var d = 0; d < dead.length; d++) {
-            if (saved.indexOf(dead[d]) !== -1) { console.warn('[CDN] rezka: зеркало ' + dead[d] + ' мёртвое, беру ' + dft); return dft; }
+            if (pick.indexOf(dead[d]) !== -1) { console.warn('[CDN] rezka: зеркало ' + dead[d] + ' мёртвое, беру ' + dft); return dft; }
         }
-        if (!isAndroid && saved.indexOf('rezka.fi') !== -1) {
+        if (!isAndroid && !good && pick.indexOf('rezka.fi') !== -1) {
             console.warn('[CDN] rezka: rezka.fi не отвечает через прокси на вебе, беру rezka.ag');
             return 'https://' + 'rezka.ag';
         }
-        return saved || dft;
+        return pick;
     }
 
     function filmixQueryParams(devId, token) {
@@ -91,7 +94,7 @@
     function modProxyEnc2t(rawUrl, extraParams, force, pickProxy) {
         var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
         if (isAndroid && !force) return rawUrl;
-        var prox = pickProxy === 1 ? MOD_PROXY_1 : pickProxy === 2 ? MOD_PROXY_2 : (new Date().getHours() % 2 ? MOD_PROXY_1 : MOD_PROXY_2);
+        var prox = pickProxy === 1 ? MOD_PROXY_1 : pickProxy === 2 ? MOD_PROXY_2 : MOD_PROXY_2; // nb557 отдаёт таймауты, fx666 стабильнее
         var posEnd = rawUrl.lastIndexOf('?');
         var posStart = rawUrl.lastIndexOf('://');
         if (posEnd === -1 || posEnd <= posStart) posEnd = rawUrl.length;
@@ -559,15 +562,30 @@
     }
 
  // ------------------------------------------------------------------
-    // Компонент в стиле online_mod (Фильтр + Балансеры LordFilm / Anixart)
+    // Компонент в классическом стиле
     // ------------------------------------------------------------------
 
     function isAnimeCard(card) {
         if (!card) return false;
         var txt = '';
         (card.genres || []).forEach(function (g) { txt += ' ' + String(g && (g.name || g.title || g) || '').toLowerCase(); });
-        if (txt.indexOf('аниме') !== -1 || txt.indexOf('anime') !== -1) return true;
-        return String(card.original_language || '') === 'ja' && (txt.indexOf('анимац') !== -1 || txt.indexOf('animat') !== -1);
+        var countries = card.countries || card.production_countries || [];
+        var cty = '';
+        countries.forEach(function (c) {
+            cty += ' ' + String(c && (c.name || c.iso_3166_1 || c) || '').toLowerCase();
+        });
+        if (Array.isArray(card.origin_country)) {
+            card.origin_country.forEach(function (c) { cty += ' ' + String(c).toLowerCase(); });
+        }
+        // Данных о жанрах и стране нет вообще — не скрываем источники
+        if (!card.genres && !countries.length && !card.origin_country && !card.original_language) return true;
+        var isAnimeGenre = txt.indexOf('аниме') !== -1 || txt.indexOf('anime') !== -1;
+        var isToon = txt.indexOf('мульт') !== -1 || txt.indexOf('анимац') !== -1 || txt.indexOf('animat') !== -1;
+        var isAsia = cty.indexOf('япон') !== -1 || cty.indexOf('japan') !== -1 ||
+            cty.indexOf('корей') !== -1 || cty.indexOf('korea') !== -1 ||
+            cty.indexOf('кита') !== -1 || cty.indexOf('china') !== -1 ||
+            ['ja', 'ko', 'zh'].indexOf(String(card.original_language || '')) !== -1;
+        return isAnimeGenre || (isToon && isAsia);
     }
 
     function component(object) {
@@ -582,11 +600,13 @@
         var ALL_SOURCES = [
             { name: 'filmix', title: 'Filmix' },
             { name: 'rezka', title: 'HDrezka' },
+            { name: 'rutube', title: 'Rutube' },
             { name: 'anilibria', title: 'AniLibria' },
             { name: 'animevost', title: 'AnimeVost' },
             { name: 'lordfilm', title: 'LordFilm' },
             { name: 'shikimori', title: 'Shikimori' }
         ];
+
         // Аниме-источники показываем только для аниме-карточек
         var ANIME_ONLY = ['anilibria', 'animevost', 'shikimori'];
         var cardIsAnime = isAnimeCard(object.movie);
@@ -988,8 +1008,10 @@ function loadAnilibriaRelease(releaseId, fallbackTitle) {
             }
         });
 
+        console.warn('[CDN] anilibria: entries=' + (entries ? entries.length : 'null') + ', items=' + (mappedItems ? mappedItems.length : 'null'));
         append(entries);
-    }, function () {
+    }, function (a) {
+        console.warn('[CDN] anilibria: ошибка релиза', a);
         if (!destroyed) empty('Не удалось загрузить релиз AniLibria.');
     });
     networks.push(netRel);
@@ -2053,7 +2075,10 @@ function searchRezka(searchMovie) {
         var defVoiceName = trMatch ? $(trMatch[one]).text().trim() : 'Оригинал';
 
         rezkaState = { host: activeHost || getRezkaMirror(), filmId: '', favs: '', title: title, isSerial: false, voices: [], seasons: [], episodes: [], voiceData: {} };
-        var favsM = str.match(/<input[^>]*id=["']ctrl_favs["'][^>]*value=["']([^"']*)["']/);
+        var favsIdx = String(str).indexOf('ctrl_favs');
+        if (favsIdx !== -1) console.warn('[CDN] rezka: контекст ctrl_favs: ' + String(str).substr(Math.max(0, favsIdx - 80), 240).replace(/\s+/g, ' '));
+        var favsM = str.match(/ctrl_favs[\s\S]{0,300}?value=["']([^"']{6,})["']/);
+        if (!favsM) favsM = str.match(/<input[^>]*id=["']ctrl_favs["'][^>]*value=["']([^"']*)["']/);
         if (!favsM) favsM = str.match(/<input[^>]*value=["']([^"']*)["'][^>]*id=["']ctrl_favs["']/);
         if (!favsM) favsM = str.match(/favs\s*[:=]\s*['"]([^'"]{8,})['"]/);
         if (favsM) rezkaState.favs = favsM[one];
@@ -2130,6 +2155,7 @@ function searchRezka(searchMovie) {
             loading(false);
             console.warn('[CDN] rezka: страница ' + String(str).length + ' симв., ctrl_favs в HTML ' + (String(str).indexOf('ctrl_favs') !== -1 ? 'есть' : 'НЕТ'));
             processRezkaPageHtml(str, activeHost);
+            if (rezkaState.favs) Storage.set(KEY_REZKA_GOODHOST, activeHost);
             // favs не извлекся (зеркало отдало урезанный HTML) — один повтор той же страницы через принудительный прокси
             if (!rezkaState.favs && !rezkaPageTried['favs:' + pageUrl]) {
                 rezkaPageTried['favs:' + pageUrl] = true;
@@ -2177,6 +2203,248 @@ function searchRezka(searchMovie) {
         networks.push(netS);
     }
     runRezkaSearch(host, 'ag');
+}
+
+function searchRutube(searchMovie) {
+    var q = String(object.search || (searchMovie && (searchMovie.title || searchMovie.name)) || '').trim();
+    if (!q) return empty('Нет названия для поиска Rutube.');
+    var isSerial = isSerialCard(object.movie);
+    var rutUrl = 'https://' + 'rutube.ru/api/search/video/?query=' + encodeURIComponent(q) + '&no_adults=true';
+    var t0 = Date.now();
+    console.warn('[CDN] rutube: поиск «' + q + '», сериал=' + (isSerial ? 'да' : 'нет'));
+    function fallback() {
+        if (destroyed) return;
+        console.warn('[CDN] rutube: прямой запрос не ответил, повтор через прокси');
+        var net2 = new Lampa.Reguest();
+        net2.timeout(12000);
+        net2["native"](modProxyEnc2t(rutUrl, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/', true), onLoad, function () {
+            if (!destroyed) empty('Rutube не ответил.');
+        }, false, { dataType: 'text' });
+        networks.push(net2);
+    }
+    function onLoad(raw) {
+        if (destroyed) return;
+        loading(false);
+        console.warn('[CDN] rutube: ответ за ' + (Date.now() - t0) + ' мс');
+        var res = raw;
+        if (typeof res === 'string') { try { res = JSON.parse(res); } catch (e) { res = null; } }
+        var items = (res && res.results) || [];
+        if (!items.length) return empty('По запросу (' + q + ') в Rutube нет результатов.');
+        reset();
+        buildFilter();
+
+        if (!isSerial) {
+            // Фильмы: плоский список, каждый ролик — отдельный контейнер
+            items.forEach(function (v) {
+                var folder = Lampa.Template.get('cdn_mod_folder', {
+                    title: String(v.title || '').replace(/<[^>]+>/g, '').trim() || q,
+                    quality: v.created_ts ? String(v.created_ts).slice(0, 4) : '----',
+                    info: ' / Rutube'
+                });
+                folder.on('hover:enter', function () {
+                    _this.activity.loader(true);
+                    reset();
+                    loadRutubeStream(v, q);
+                }).on('hover:focus', function (e) {
+                    last = e.target;
+                    scroll.update($(e.target), true);
+                });
+                scroll.append(folder);
+            });
+            loading(false);
+            _this.start(true);
+            return;
+        }
+
+        // Сериалы: группируем по плейлистам (озвучка = название плейлиста), фолбэк — по каналу
+        var anyPl = false;
+        var groups = {}, order = [], seenV = {};
+        items.forEach(function (v) {
+            if (!v || !v.id || seenV[v.id]) return;
+            seenV[v.id] = 1;
+            var pl = v.playlist || null;
+            if (pl && (pl.id || pl.name)) anyPl = true;
+            var key = pl && pl.id ? 'pl_' + pl.id : 'au_' + ((v.author && v.author.id) || 0) + '_' + ((v.author && v.author.name) || '');
+            if (!groups[key]) {
+                groups[key] = {
+                    id: pl && pl.id ? pl.id : null,
+                    name: (pl && (pl.name || pl.title)) || (v.author && v.author.name) || 'Rutube',
+                    videos: []
+                };
+                if (order.length < 30) order.push(key);
+            }
+            groups[key].videos.push(v);
+        });
+        console.warn('[CDN] rutube: плейлисты ' + (anyPl ? 'есть в ответе поиска' : 'НЕ найдены в ответе, группирую по каналам') + ', групп: ' + order.length);
+        if (!order.length) return empty('По запросу (' + q + ') в Rutube нет плейлистов.');
+        order.forEach(function (k) {
+            var g = groups[k];
+            var folder = Lampa.Template.get('cdn_mod_folder', {
+                title: String(g.name || '').replace(/<[^>]+>/g, '').trim() || q,
+                quality: g.videos.length + ' видео',
+                info: ' / Rutube'
+            });
+            folder.on('hover:enter', function () {
+                _this.activity.loader(true);
+                reset();
+                loadRutubePlaylist(g, q);
+            }).on('hover:focus', function (e) {
+                last = e.target;
+                scroll.update($(e.target), true);
+            });
+            scroll.append(folder);
+        });
+        loading(false);
+        _this.start(true);
+    }
+    var net = new Lampa.Reguest();
+    net.timeout(10000);
+    net["native"](rutUrl, onLoad, fallback, false, { dataType: 'text' });
+    networks.push(net);
+}
+
+function rutGet(url, ok, err) {
+    var net = new Lampa.Reguest();
+    net.timeout(12000);
+    net["native"](url, ok, function () {
+        if (destroyed) return;
+        var net2 = new Lampa.Reguest();
+        net2.timeout(12000);
+        net2["native"](modProxyEnc2t(url, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/param/Referer=' + encodeURIComponent('https://rutube.ru/') + '/', true), ok, err, false, { dataType: 'text' });
+        networks.push(net2);
+    }, false, { dataType: 'text' });
+    networks.push(net);
+}
+
+function rutPlayHls(id, ok, err) {
+    rutGet('https://' + 'rutube.ru/api/play/options/' + encodeURIComponent(id) + '/?format=json', function (raw) {
+        var res = raw;
+        if (typeof res === 'string') { try { res = JSON.parse(res); } catch (e) { res = null; } }
+        var hls = (res && res.video_balancer && res.video_balancer.m3u8) || '';
+        if (!hls && res && res.results && res.results.length) {
+            var fr = res.results[0].formats || [];
+            for (var i = 0; i < fr.length; i++) if (fr[i] && fr[i].url && String(fr[i].url).indexOf('.m3u8') !== -1) { hls = fr[i].url; break; }
+        }
+        ok(hls);
+    }, err);
+}
+
+function rutSeasonOf(t) {
+    var m = String(t || '').match(/(\d+)\s*[-–]?\s*(?:сезон|season)/i) || String(t || '').match(/(?:сезон|season)\s*[:№]?\s*(\d+)/i) || String(t || '').match(/\b(\d+)x\d+/i);
+    return m ? parseInt(m[1], 10) : 0;
+}
+
+function rutEpNum(t, idx) {
+    var m = String(t || '').match(/(\d+)\s*(?:серия|эпизод|episode)/i) || String(t || '').match(/(?:серия|эпизод|episode)\s*[:№]?\s*(\d+)/i) || String(t || '').match(/\b\d+x(\d+)\b/i);
+    return m ? parseInt(m[1], 10) : (idx + 1);
+}
+
+function loadRutubePlaylist(g, q) {
+    var finished = false;
+    function finishList(list) {
+        if (finished || destroyed) return;
+        finished = true;
+        var seen = {};
+        var eps = (list || []).filter(function (e) { if (e && e.id && !seen[e.id]) { seen[e.id] = 1; return true; } return false; });
+        if (!eps.length) return empty('В плейлисте Rutube нет доступных серий.');
+        if (eps.length > 60) eps = eps.slice(0, 60);
+        var done = 0, total = eps.length, mapped = [], closed = false;
+        function step() {
+            if (closed || done < total) return;
+            closed = true;
+            if (!mapped.length) return empty('Rutube: потоки серий недоступны.');
+            mapped.sort(function (a, b) { return (a.season - b.season) || (a.episode - b.episode); });
+            console.warn('[CDN] rutube: плейлист «' + g.name + '», серий с потоком: ' + mapped.length + ' из ' + total);
+            buildExtract({ isSerial: true, titleName: q, items: mapped });
+            var entries = filtred();
+            entries.forEach(function (entry) {
+                var m = mapped.filter(function (x) { return x.vkId === entry.vkId; })[0];
+                if (m) { entry.stream = m._directStream; entry.qualitys = m._directQualities; }
+            });
+            append(entries);
+        }
+        eps.forEach(function (ep, i) {
+            rutPlayHls(ep.id, function (hls) {
+                if (destroyed || closed) return;
+                if (hls) mapped.push({
+                    vkId: 'rt_' + ep.id,
+                    season: rutSeasonOf(ep.title) || 1,
+                    episode: rutEpNum(ep.title, i),
+                    voiceStudio: g.name,
+                    voiceType: '',
+                    _directStream: hls,
+                    _directQualities: { 'Авто': hls }
+                });
+                done++; step();
+            }, function () { if (!closed) { done++; step(); } });
+        });
+    }
+    if (g.id) {
+        var urls = [
+            'https://' + 'rutube.ru/api/playlist/video/list/?playlist_id=' + encodeURIComponent(g.id),
+            'https://' + 'rutube.ru/api/playlist/' + encodeURIComponent(g.id) + '/?format=json'
+        ];
+        var tried = 0;
+        function tryUrl() {
+            if (tried >= urls.length) return finishList(g.videos);
+            rutGet(urls[tried++], function (raw) {
+                if (destroyed || finished) return;
+                var res = raw;
+                if (typeof res === 'string') { try { res = JSON.parse(res); } catch (e) { res = null; } }
+                var list = (res && res.results) || (res && res.items) || [];
+                if (list.length) finishList(list);
+                else tryUrl();
+            }, tryUrl);
+        }
+        tryUrl();
+    } else {
+        finishList(g.videos);
+    }
+}
+
+function loadRutubeStream(v, q) {
+    var playUrl = 'https://' + 'rutube.ru/api/play/options/' + encodeURIComponent(v.id) + '/?format=json';
+    function onLoad(raw) {
+        if (destroyed) return;
+        loading(false);
+        var res = raw;
+        if (typeof res === 'string') { try { res = JSON.parse(res); } catch (e) { res = null; } }
+        var hls = (res && res.hls) || '';
+        if (!hls && res && res.results && res.results.length) {
+            var fr = res.results[0].formats || [];
+            for (var i = 0; i < fr.length; i++) {
+                if (fr[i] && fr[i].url && String(fr[i].url).indexOf('.m3u8') !== -1) { hls = fr[i].url; break; }
+            }
+        }
+        if (!hls) return empty('Rutube: поток не найден (видео может быть недоступно).');
+        buildExtract({ isSerial: false, titleName: q, items: [{
+            vkId: 'rt_' + v.id,
+            season: 1,
+            episode: 1,
+            voiceStudio: (v.author && v.author.name) || 'Rutube',
+            voiceType: '',
+            _directStream: hls,
+            _directQualities: { 'Авто': hls }
+        }] });
+        var entries = filtred();
+        entries.forEach(function (entry) {
+            entry.stream = hls;
+            entry.qualitys = { 'Авто': hls };
+        });
+        append(entries);
+    }
+    var net = new Lampa.Reguest();
+    net.timeout(10000);
+    net["native"](playUrl, onLoad, function () {
+        if (destroyed) return;
+        var net2 = new Lampa.Reguest();
+        net2.timeout(12000);
+        net2["native"](modProxyEnc2t(playUrl, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/', true), onLoad, function () {
+            if (!destroyed) empty('Rutube: не удалось получить поток.');
+        }, false, { dataType: 'text' });
+        networks.push(net2);
+    }, false, { dataType: 'text' });
+    networks.push(net);
 }
 
 function changeSource(newSource) {
@@ -2232,6 +2500,10 @@ this.search = function () {
 
     if (currentSource === 'rezka') {
         return searchRezka(searchMovie);
+    }
+
+    if (currentSource === 'rutube') {
+        return searchRutube(searchMovie);
     }
 
     if (currentSource === 'animevost') {
