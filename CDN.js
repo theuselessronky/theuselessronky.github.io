@@ -1225,8 +1225,6 @@ function searchAnimevost(searchMovie) {
     }
 
     function animevostFallback() {
-
-    function animevostFallback() {
         if (destroyed) return;
         var apiIdx = 0;
         function tryApiDomain() {
