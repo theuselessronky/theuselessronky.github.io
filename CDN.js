@@ -1711,11 +1711,7 @@ function getRezkaStream(element, call, error) {
     var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
     var streamUrls = [];
     var streamForced = rezkaForceUrl(host + '/ajax/get_cdn_series/?t=' + Date.now());
-    if (isAndroid) {
-        streamUrls = [streamForced, rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now())];
-    } else {
-        streamUrls = [rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), streamForced];
-    }
+    streamUrls = [rezkaReqUrl(host + '/ajax/get_cdn_series/?t=' + Date.now()), streamForced];
     console.warn('[CDN] rezka stream: попыток=' + streamUrls.length + ' host=' + host + ' favs=' + (rezkaState.favs || 'нет'));
 
     function retryStream(status) {
@@ -1796,6 +1792,7 @@ function getRezkaStream(element, call, error) {
             Noty.show('HDrezka: ' + json.message, { time: 4000 });
             error();
         } else {
+            console.warn('[CDN] rezka stream: ответ без url, начало: ' + String(rawRes).slice(0, 200));
             retryStream();
         }
     }, function (a) {
@@ -2372,7 +2369,13 @@ function loadRutubePlaylist(g, q) {
         mapped.sort(function (a, b) { return (a.season - b.season) || (a.episode - b.episode); });
         console.warn('[CDN] rutube: плейлист «' + g.name + '», серий: ' + mapped.length);
         buildExtract({ isSerial: true, titleName: q, items: mapped });
-        append(filtred());
+        var entries = filtred();
+        console.warn('[CDN] rutube: к показу серий: ' + entries.length);
+        if (!entries.length) {
+            loading(false);
+            return empty('Rutube: серии собраны (' + mapped.length + '), но не прошли фильтр.');
+        }
+        append(entries);
     }
     if (g.id) {
         var urls = [
