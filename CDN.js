@@ -31,6 +31,7 @@
     var KEY_FILMIX_DEVID = 'cdn_filmix_devid';
     var KEY_MIRROR_FILMIX = 'cdn_mirror_filmix';
     var KEY_FILMIX_GOODHOST = 'cdn_filmix_goodhost';
+    var KEY_ANIMEVOST_GOODHOST = 'cdn_animevost_goodhost';
 
     var PLAPI = 'https://' + 'plapi.' + 'cdnvideohub.com' + '/api/v1';
     var FILMIX_APP_HOSTS = ['https://' + 'filmixapp.vip', 'http://' + 'filmixapp.cyou'];
@@ -128,6 +129,16 @@
         'https://' + 'api.animevost-rf.com/v1',
         'https://' + 'api.animevost.tv/v1'
     ];
+
+    function animevostHosts() {
+        var good = String(Storage.get(KEY_ANIMEVOST_GOODHOST, '') || '').trim();
+        var list = ANIMEVOST_API_FALLBACKS.slice();
+        if (good) {
+            list = list.filter(function (h) { return h !== good; });
+            list.unshift(good);
+        }
+        return list;
+    }
 
     function getAnilibriaApi() {
         var base = cleanBaseUrl(Storage.get(KEY_MIRROR_ANILIBRIA, ''), 'https://' + 'api.anilibria.app');
@@ -551,6 +562,14 @@
     // Компонент в стиле online_mod (Фильтр + Балансеры LordFilm / Anixart)
     // ------------------------------------------------------------------
 
+    function isAnimeCard(card) {
+        if (!card) return false;
+        var txt = '';
+        (card.genres || []).forEach(function (g) { txt += ' ' + String(g && (g.name || g.title || g) || '').toLowerCase(); });
+        if (txt.indexOf('аниме') !== -1 || txt.indexOf('anime') !== -1) return true;
+        return String(card.original_language || '') === 'ja' && (txt.indexOf('анимац') !== -1 || txt.indexOf('animat') !== -1);
+    }
+
     function component(object) {
         var _this = this;
         var scroll = new Lampa.Scroll({
@@ -560,7 +579,7 @@
         var files = new Lampa.Explorer(object);
         var filter = new Lampa.Filter(object);
 
-        var SOURCES = [
+        var ALL_SOURCES = [
             { name: 'filmix', title: 'Filmix' },
             { name: 'rezka', title: 'HDrezka' },
             { name: 'anilibria', title: 'AniLibria' },
@@ -568,6 +587,12 @@
             { name: 'lordfilm', title: 'LordFilm' },
             { name: 'shikimori', title: 'Shikimori' }
         ];
+        // Аниме-источники показываем только для аниме-карточек
+        var ANIME_ONLY = ['anilibria', 'animevost', 'shikimori'];
+        var cardIsAnime = isAnimeCard(object.movie);
+        var SOURCES = ALL_SOURCES.filter(function (s) {
+            return cardIsAnime || ANIME_ONLY.indexOf(s.name) === -1;
+        });
 
         var currentSource = Storage.get(KEY_SOURCE, 'filmix');
         if (!SOURCES.some(function (s) { return s.name === currentSource; })) currentSource = 'filmix';
@@ -1168,12 +1193,17 @@ function loadAnimevostRelease(item, fallbackTitle) {
     }
 
     function tryPlaylistDomain() {
-        var d = ANIMEVOST_API_FALLBACKS[Math.min(plIdx, ANIMEVOST_API_FALLBACKS.length - 1)];
+        var hosts = animevostHosts();
+        var d = hosts[Math.min(plIdx, hosts.length - 1)];
         plIdx++;
-        if (plIdx > ANIMEVOST_API_FALLBACKS.length) {
+        if (plIdx > hosts.length) {
             return empty('Не удалось загрузить плейлист AnimeVost (резервные пути тоже).');
         }
-        var netD = getText(modProxyEnc2t(d + '/playlist', '', true), onLoad, tryPlaylistDomain, 'id=' + encodeURIComponent(item.id), 8000);
+        console.warn('[CDN] animevost: плейлист, домен ' + d);
+        var netD = getText(modProxyEnc2t(d + '/playlist', '', true), function (raw) {
+            Storage.set(KEY_ANIMEVOST_GOODHOST, d);
+            onLoad(raw);
+        }, tryPlaylistDomain, 'id=' + encodeURIComponent(item.id), 8000);
         networks.push(netD);
     }
     var plIdx = 0;
@@ -1247,9 +1277,12 @@ function searchAnimevost(searchMovie) {
             if (apiIdx >= ANIMEVOST_API_FALLBACKS.length) {
                 return empty('API AnimeVost не ответил ни по одному домену. Домен заблокирован вашей сетью — попробуйте VPN или другое зеркало.');
             }
-            var d = ANIMEVOST_API_FALLBACKS[apiIdx++];
+            var d = animevostHosts()[apiIdx++];
             console.warn('[CDN] animevost: пробую домен ' + d);
-            var netD = getText(modProxyEnc2t(d + '/search', '', true), handleAnimevostResult, function () {
+            var netD = getText(modProxyEnc2t(d + '/search', '', true), function (raw) {
+                Storage.set(KEY_ANIMEVOST_GOODHOST, d);
+                handleAnimevostResult(raw);
+            }, function () {
                 console.warn('[CDN] animevost: домен не ответил: ' + d);
                 tryApiDomain();
             }, 'name=' + encodeURIComponent(title), 8000);
@@ -1365,7 +1398,10 @@ function searchFilmix(searchMovie) {
     }
 
     function openPost(postId) {
+        var t0 = Date.now();
+        console.warn('[CDN] filmix: открываю релиз, хост ' + (Storage.get(KEY_FILMIX_GOODHOST, '') || 'первый из списка'));
         fxAppGet('/api/v2/post/' + postId + filmixQueryParams(filmixState.devId, token || 'aaaabbbbccccddddeeeeffffaaaabbbb'), function (found) {
+            console.warn('[CDN] filmix: релиз получен за ' + (Date.now() - t0) + ' мс');
             if (destroyed) return;
             loading(false);
             var pl = (found && found.player_links) || {};
@@ -1466,6 +1502,9 @@ function searchFilmix(searchMovie) {
         }
         var z = 0;
         if (list.length === 1) return openPost(list[z].id);
+        if (isAnimeCard(object.movie)) {
+            scroll.append($('<div class="cdn-hint" style="padding: 0.5em 1.5em; opacity: 0.55; font-size: 0.9em">Filmix чаще всего ограничивает аниме-сериалы по просьбе правообладателя</div>'));
+        }
 
         reset();
         buildFilter();
@@ -2089,6 +2128,7 @@ function searchRezka(searchMovie) {
                 if (picked.length) rezkaSessionCookies = picked;
             })(respHeaders);
             loading(false);
+            console.warn('[CDN] rezka: страница ' + String(str).length + ' симв., ctrl_favs в HTML ' + (String(str).indexOf('ctrl_favs') !== -1 ? 'есть' : 'НЕТ'));
             processRezkaPageHtml(str, activeHost);
             // favs не извлекся (зеркало отдало урезанный HTML) — один повтор той же страницы через принудительный прокси
             if (!rezkaState.favs && !rezkaPageTried['favs:' + pageUrl]) {
@@ -2405,7 +2445,9 @@ networks = null;
         }
 
         placeFirst();
-        setTimeout(placeFirst, 50);
+        [50, 300, 800, 1500, 3000].forEach(function (ms) {
+            setTimeout(placeFirst, ms);
+        });
     }
 
     // ------------------------------------------------------------------
@@ -2528,12 +2570,7 @@ networks = null;
             field: { name: 'Пароль для HDrezka' }
         });
         var rezkaCookieParam = {};
-        Lampa.SettingsApi.addParam({
-            component: 'lordfilm',
-            param: { name: KEY_REZKA_COOKIE, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: '' },
-            field: { name: 'Куки для HDrezka', description: 'Заполняются автоматически кнопкой ниже или вручную' },
-            onRender: function (item) { rezkaCookieParam = item; }
-        });
+        // Пункт с ручным вводом кук убран: куки заполняются кнопкой ниже
         var rezkaFillBtn = {};
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
@@ -2575,6 +2612,12 @@ networks = null;
 
                 function finishOk() {
                     st.removeClass('active error wait').addClass('active');
+                    var ck = String(Storage.get(KEY_REZKA_COOKIE, '') || '').trim();
+                    rezkaFillBtn.find('.cdn-cookie-info').remove();
+                    if (ck) {
+                        var short = ck.split(';')[0] + ' … (всего кук: ' + ck.split(';').length + ')';
+                        rezkaFillBtn.find('.settings-param__name').first().after('<div class="settings-param__description cdn-cookie-info">Куки сохранены: ' + short + '</div>');
+                    }
                     Noty.show('HDrezka: вход выполнен успешно');
                     if (Lampa.Params && rezkaCookieParam.length) Lampa.Params.update(rezkaCookieParam, [], null);
                 }
@@ -2663,12 +2706,7 @@ networks = null;
 
         // --- Настройки Filmix ---
         var filmixTokenParam = {};
-        Lampa.SettingsApi.addParam({
-            component: 'lordfilm',
-            param: { name: KEY_FILMIX_TOKEN, placeholder: 'Нажмите, чтобы ввести', type: 'input', values: '', default: '' },
-            field: { name: 'Токен от Filmix', description: 'Сохраняется автоматически при привязке устройства ниже' },
-            onRender: function (item) { filmixTokenParam = item; }
-        });
+        // Токен хранится и заполняется автоматически
         var filmixPingTimer = null;
         Lampa.SettingsApi.addParam({
             component: 'lordfilm',
