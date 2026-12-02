@@ -2208,22 +2208,21 @@ function searchRutube(searchMovie) {
     if (!q) return empty('Нет названия для поиска Rutube.');
     var isSerial = isSerialCard(object.movie);
     var rutUrl = 'https://' + 'rutube.ru/api/search/video/?query=' + encodeURIComponent(q) + '&no_adults=true';
-    var t0 = Date.now();
-    console.warn('[CDN] rutube: поиск «' + q + '», сериал=' + (isSerial ? 'да' : 'нет'));
+
     function fallback() {
         if (destroyed) return;
-        console.warn('[CDN] rutube: прямой запрос не ответил, повтор через прокси');
+        // Прямой запрос упал (CORS), делаем через прокси. Заголовки передаём ТОЛЬКО тут, в base64.
         var net2 = new Lampa.Reguest();
         net2.timeout(12000);
-        net2["native"](modProxyEnc2t(rutUrl, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/', true), onLoad, function () {
-            if (!destroyed) empty('Rutube не ответил.');
+        net2["native"](modProxyEnc2t(rutUrl, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/param/Referer=' + encodeURIComponent('https://rutube.ru/') + '/', true), onLoad, function () {
+            if (!destroyed) empty('Rutube не ответил (CORS/прокси).');
         }, false, { dataType: 'text' });
         networks.push(net2);
     }
+
     function onLoad(raw) {
         if (destroyed) return;
         loading(false);
-        console.warn('[CDN] rutube: ответ за ' + (Date.now() - t0) + ' мс');
         var res = raw;
         if (typeof res === 'string') { try { res = JSON.parse(res); } catch (e) { res = null; } }
         var items = (res && res.results) || [];
@@ -2232,12 +2231,11 @@ function searchRutube(searchMovie) {
         buildFilter();
 
         if (!isSerial) {
-            // Фильмы: плоский список, каждый ролик — отдельный контейнер
             items.forEach(function (v) {
                 var folder = Lampa.Template.get('cdn_mod_folder', {
                     title: String(v.title || '').replace(/<[^>]+>/g, '').trim() || q,
-                    quality: v.created_ts ? String(v.created_ts).slice(0, 4) : '----',
-                    info: ' / Rutube'
+                    quality: 'Rutube',
+                    info: ''
                 });
                 folder.on('hover:enter', function () {
                     _this.activity.loader(true);
@@ -2254,15 +2252,12 @@ function searchRutube(searchMovie) {
             return;
         }
 
-        // Сериалы: группируем по плейлистам (озвучка = название плейлиста), фолбэк — по каналу
-        var anyPl = false;
         var groups = {}, order = [], seenV = {};
         items.forEach(function (v) {
             if (!v || !v.id || seenV[v.id]) return;
             seenV[v.id] = 1;
             var pl = v.playlist || null;
-            if (pl && (pl.id || pl.name)) anyPl = true;
-            var key = pl && pl.id ? 'pl_' + pl.id : 'au_' + ((v.author && v.author.id) || 0) + '_' + ((v.author && v.author.name) || '');
+            var key = pl && pl.id ? 'pl_' + pl.id : 'au_' + ((v.author && v.author.id) || 0);
             if (!groups[key]) {
                 groups[key] = {
                     id: pl && pl.id ? pl.id : null,
@@ -2273,14 +2268,14 @@ function searchRutube(searchMovie) {
             }
             groups[key].videos.push(v);
         });
-        console.warn('[CDN] rutube: плейлисты ' + (anyPl ? 'есть в ответе поиска' : 'НЕ найдены в ответе, группирую по каналам') + ', групп: ' + order.length);
+
         if (!order.length) return empty('По запросу (' + q + ') в Rutube нет плейлистов.');
         order.forEach(function (k) {
             var g = groups[k];
             var folder = Lampa.Template.get('cdn_mod_folder', {
                 title: String(g.name || '').replace(/<[^>]+>/g, '').trim() || q,
                 quality: g.videos.length + ' видео',
-                info: ' / Rutube'
+                info: ''
             });
             folder.on('hover:enter', function () {
                 _this.activity.loader(true);
@@ -2295,19 +2290,15 @@ function searchRutube(searchMovie) {
         loading(false);
         _this.start(true);
     }
-var net = new Lampa.Reguest();
-net.timeout(10000);
-var rutHeaders = {
-    'User-Agent': BASE_UA,
-    'Referer': 'https://rutube.ru/',
-    'Origin': 'https://rutube.ru'
-};
-net["native"](rutUrl, onLoad, fallback, false, { dataType: 'text', headers: rutHeaders });
-networks.push(net);
+
+    // ВАЖНО: браузер запрещает User-Agent/Referer/Origin в headers, поэтому прямой запрос шлём БЕЗ них
+    var net = new Lampa.Reguest();
+    net.timeout(10000);
+    net["native"](rutUrl, onLoad, fallback, false, { dataType: 'text' });
+    networks.push(net);
 }
 
 function rutGet(url, ok, err) {
-    var rutH = { 'User-Agent': BASE_UA, 'Referer': 'https://rutube.ru/', 'Origin': 'https://rutube.ru' };
     var net = new Lampa.Reguest();
     net.timeout(8000);
     net["native"](url, ok, function () {
@@ -2322,7 +2313,7 @@ function rutGet(url, ok, err) {
             networks.push(net3);
         }, false, { dataType: 'text' });
         networks.push(net2);
-    }, false, { dataType: 'text', headers: rutH });
+    }, false, { dataType: 'text' });
     networks.push(net);
 }
 
@@ -2356,7 +2347,10 @@ function loadRutubePlaylist(g, q) {
         finished = true;
         var seen = {};
         var eps = (list || []).filter(function (e) { if (e && e.id && !seen[e.id]) { seen[e.id] = 1; return true; } return false; });
-        if (!eps.length) return empty('В плейлисте Rutube нет доступных серий.');
+        if (!eps.length) {
+            loading(false);
+            return empty('В плейлисте Rutube нет доступных серий.');
+        }
         if (eps.length > 200) eps = eps.slice(0, 200);
         var mapped = [];
         eps.forEach(function (ep, i) {
@@ -2370,16 +2364,22 @@ function loadRutubePlaylist(g, q) {
             });
         });
         mapped.sort(function (a, b) { return (a.season - b.season) || (a.episode - b.episode); });
-        console.warn('[CDN] rutube: плейлист «' + g.name + '», серий: ' + mapped.length);
         buildExtract({ isSerial: true, titleName: q, items: mapped });
         var entries = filtred();
-        console.warn('[CDN] rutube: к показу серий: ' + entries.length);
         if (!entries.length) {
             loading(false);
             return empty('Rutube: серии собраны (' + mapped.length + '), но не прошли фильтр.');
         }
         append(entries);
     }
+
+    function failAll() {
+        if (finished || destroyed) return;
+        finished = true;
+        loading(false);
+        empty('Rutube: не удалось загрузить плейлист (CORS/прокси).');
+    }
+
     if (g.id) {
         var urls = [
             'https://' + 'rutube.ru/api/playlist/video/list/?playlist_id=' + encodeURIComponent(g.id),
@@ -2387,7 +2387,12 @@ function loadRutubePlaylist(g, q) {
         ];
         var tried = 0;
         function tryUrl() {
-            if (tried >= urls.length) return finishList(g.videos);
+            if (finished || destroyed) return;
+            if (tried >= urls.length) {
+                // Если API не отдал плейлист, пробуем использовать видео, полученные в поиске
+                if (g.videos && g.videos.length) return finishList(g.videos);
+                return failAll();
+            }
             rutGet(urls[tried++], function (raw) {
                 if (destroyed || finished) return;
                 var res = raw;
@@ -2451,19 +2456,18 @@ function loadRutubeStream(v, q) {
         });
         append(entries);
     }
-var net = new Lampa.Reguest();
-net.timeout(10000);
-var rutH2 = { 'User-Agent': BASE_UA, 'Referer': 'https://rutube.ru/', 'Origin': 'https://rutube.ru' };
-net["native"](playUrl, onLoad, function () {
-    if (destroyed) return;
-    var net2 = new Lampa.Reguest();
-    net2.timeout(12000);
-    net2["native"](modProxyEnc2t(playUrl, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/param/Referer=' + encodeURIComponent('https://rutube.ru/') + '/', true), onLoad, function () {
-        if (!destroyed) empty('Rutube: не удалось получить поток.');
+    var net = new Lampa.Reguest();
+    net.timeout(10000);
+    net["native"](playUrl, onLoad, function () {
+        if (destroyed) return;
+        var net2 = new Lampa.Reguest();
+        net2.timeout(12000);
+        net2["native"](modProxyEnc2t(playUrl, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/param/Referer=' + encodeURIComponent('https://rutube.ru/') + '/', true), onLoad, function () {
+            if (!destroyed) empty('Rutube: не удалось получить поток.');
+        }, false, { dataType: 'text' });
+        networks.push(net2);
     }, false, { dataType: 'text' });
-    networks.push(net2);
-}, false, { dataType: 'text', headers: rutH2 });
-networks.push(net);
+    networks.push(net);
 }
 
 function changeSource(newSource) {
