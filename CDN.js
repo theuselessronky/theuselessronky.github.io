@@ -94,17 +94,12 @@
     function modProxyEnc2t(rawUrl, extraParams, force, pickProxy) {
         var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
         if (isAndroid && !force) return rawUrl;
-        var prox = pickProxy === 1 ? MOD_PROXY_1 : pickProxy === 2 ? MOD_PROXY_2 : MOD_PROXY_2; // nb557 отдаёт таймауты, fx666 стабильнее
-        var posEnd = rawUrl.lastIndexOf('?');
-        var posStart = rawUrl.lastIndexOf('://');
-        if (posEnd === -1 || posEnd <= posStart) posEnd = rawUrl.length;
-        if (posStart === -1) posStart = -3;
-        var name = rawUrl.substring(posStart + 3, posEnd);
-        posStart = name.lastIndexOf('/');
-        name = posStart !== -1 ? name.substring(posStart + 1) : '';
-        name = name.replace(/\.(php|asp|aspx|jsp|jspx|cgi|pl|py|rb|env|ini|conf|config|htaccess|htpasswd|git|yml|yaml|sql)$/, '.txt');
-        if (!name) name = 'page.html';
-        return prox + 'enc2/' + encodeURIComponent(btoa((extraParams || '') + rawUrl)) + '/' + name + '?jacred.test';
+        var prox = pickProxy === 1 ? MOD_PROXY_1 : pickProxy === 2 ? MOD_PROXY_2 : MOD_PROXY_2;
+        var pos = rawUrl.indexOf('/');
+        if (pos !== -1 && rawUrl.charAt(pos + 1) === '/') pos++;
+        var part1 = pos !== -1 ? rawUrl.substring(0, pos + 1) : '';
+        var part2 = pos !== -1 ? rawUrl.substring(pos + 1) : rawUrl;
+        return prox + 'enc/' + encodeURIComponent(btoa((extraParams || '') + part1)) + '/' + part2;
     }
 
     var PUB_LORDFILM = 157;                 // publisher id LordFilm
@@ -1653,14 +1648,17 @@ function getRezkaCookieStr() {
 function getRezkaHeaders(customHost) {
     var host = customHost || rezkaState.host || getRezkaMirror();
     var isAndroid = typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android');
-    if (!isAndroid) return {};
-    return {
-        'Origin': host,
-        'Referer': host + '/',
-        'User-Agent': BASE_UA,
+    var base = {
         'X-Requested-With': 'XMLHttpRequest',
-        'Cookie': getRezkaCookieStr()
+        'Accept': 'application/json, text/javascript, */*; q=0.01'
     };
+    if (isAndroid) {
+        base['Origin'] = host;
+        base['Referer'] = host + '/';
+        base['User-Agent'] = BASE_UA;
+        base['Cookie'] = getRezkaCookieStr();
+    }
+    return base;
 }
 
 function rezkaReqUrl(rawUrl) {
@@ -1671,18 +1669,17 @@ function rezkaReqUrl(rawUrl) {
     var enc = 'param/Origin=' + encodeURIComponent(host) + '/' +
         'param/Referer=' + encodeURIComponent(host + '/') + '/' +
         'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/' +
-        'param/Cookie=' + encodeURIComponent(getRezkaCookieStr()) + '/';
-		return modProxyEnc2t(rawUrl, enc);
+        'cookie_plus/';
+    return modProxyEnc2t(rawUrl, enc);
 }
 
 function rezkaForceUrl(rawUrl) {
-    // прокси в обход ограничений: резерв, если прямой запрос не сработал
     var mOrigin = String(rawUrl || '').match(/^(https?:\/\/[^\/]+)/i);
     var host = mOrigin ? mOrigin[1] : getRezkaMirror();
     var enc = 'param/Origin=' + encodeURIComponent(host) + '/' +
         'param/Referer=' + encodeURIComponent(host + '/') + '/' +
         'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/' +
-        'param/Cookie=' + encodeURIComponent(getRezkaCookieStr()) + '/';
+        'cookie_plus/';
     return modProxyEnc2t(rawUrl, enc, true);
 }
 
@@ -1797,10 +1794,10 @@ function getRezkaStream(element, call, error) {
         }
     }, function (a) {
         retryStream(a && a.status);
-	}, post, {
-		withCredentials: false,
-		headers: getRezkaHeaders()
-	});
+}, post, {
+    withCredentials: (typeof Lampa !== 'undefined' && Lampa.Platform && Lampa.Platform.is('android')),
+    headers: getRezkaHeaders()
+});
     networks.push(net);
     }
 
@@ -2298,13 +2295,19 @@ function searchRutube(searchMovie) {
         loading(false);
         _this.start(true);
     }
-    var net = new Lampa.Reguest();
-    net.timeout(10000);
-    net["native"](rutUrl, onLoad, fallback, false, { dataType: 'text' });
-    networks.push(net);
+var net = new Lampa.Reguest();
+net.timeout(10000);
+var rutHeaders = {
+    'User-Agent': BASE_UA,
+    'Referer': 'https://rutube.ru/',
+    'Origin': 'https://rutube.ru'
+};
+net["native"](rutUrl, onLoad, fallback, false, { dataType: 'text', headers: rutHeaders });
+networks.push(net);
 }
 
 function rutGet(url, ok, err) {
+    var rutH = { 'User-Agent': BASE_UA, 'Referer': 'https://rutube.ru/', 'Origin': 'https://rutube.ru' };
     var net = new Lampa.Reguest();
     net.timeout(8000);
     net["native"](url, ok, function () {
@@ -2319,7 +2322,7 @@ function rutGet(url, ok, err) {
             networks.push(net3);
         }, false, { dataType: 'text' });
         networks.push(net2);
-    }, false, { dataType: 'text' });
+    }, false, { dataType: 'text', headers: rutH });
     networks.push(net);
 }
 
@@ -2448,18 +2451,19 @@ function loadRutubeStream(v, q) {
         });
         append(entries);
     }
-    var net = new Lampa.Reguest();
-    net.timeout(10000);
-    net["native"](playUrl, onLoad, function () {
-        if (destroyed) return;
-        var net2 = new Lampa.Reguest();
-        net2.timeout(12000);
-        net2["native"](modProxyEnc2t(playUrl, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/', true), onLoad, function () {
-            if (!destroyed) empty('Rutube: не удалось получить поток.');
-        }, false, { dataType: 'text' });
-        networks.push(net2);
+var net = new Lampa.Reguest();
+net.timeout(10000);
+var rutH2 = { 'User-Agent': BASE_UA, 'Referer': 'https://rutube.ru/', 'Origin': 'https://rutube.ru' };
+net["native"](playUrl, onLoad, function () {
+    if (destroyed) return;
+    var net2 = new Lampa.Reguest();
+    net2.timeout(12000);
+    net2["native"](modProxyEnc2t(playUrl, 'param/User-Agent=' + encodeURIComponent(BASE_UA) + '/param/Referer=' + encodeURIComponent('https://rutube.ru/') + '/', true), onLoad, function () {
+        if (!destroyed) empty('Rutube: не удалось получить поток.');
     }, false, { dataType: 'text' });
-    networks.push(net);
+    networks.push(net2);
+}, false, { dataType: 'text', headers: rutH2 });
+networks.push(net);
 }
 
 function changeSource(newSource) {
