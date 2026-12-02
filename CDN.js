@@ -59,9 +59,15 @@
         return s;
     }
 
+    var filmixState = {
+        maxQuality: 480,
+        checked: false,
+        devId: String(Storage.get(KEY_FILMIX_DEVID, '') || '').trim() || randomHex(16)
+    };
+
     function getRezkaMirror() {
         var saved = cleanBaseUrl(Storage.get(KEY_REZKA_MIRROR, ''), '');
-        var dead = ['rezka.fi', 'hdrezka.sb', 'rezkafilm.co'];
+        var dead = ['hdrezka.sb', 'rezkafilm.co'];
         for (var d = 0; d < dead.length; d++) {
             if (saved.indexOf(dead[d]) !== -1) { console.warn('[CDN] rezka: зеркало ' + dead[d] + ' мёртвое, беру rezka.ag'); return 'https://' + 'rezka.ag'; }
         }
@@ -1174,12 +1180,15 @@ function showAnimevostSimilars(items, fallbackTitle) {
     var z = 0;
     var one = 1;
     items.forEach(function (c) {
-        var parts = String(c.title || fallbackTitle).split('/');
-        var mainTitle = (parts[z] || fallbackTitle).trim();
+        var rawTitle = String(c.title || fallbackTitle || '').trim();
+        rawTitle = rawTitle.replace(/\s*\/\s*\{.*$/, '').trim();
+        var parts = rawTitle.split('/');
+        var mainTitle = (parts[z] || fallbackTitle).trim().replace(/\s*\[[^\]]*\]\s*$/, '').trim();
         var altTitle = (parts[one] || '').trim();
         var info = [];
         if (altTitle) info.push(altTitle);
-        if (c.series) info.push(String(c.series));
+        var epM = rawTitle.match(/\[.*?из (\d+)\]/);
+        if (epM) info.push('Серий: ' + epM[1]);
 
         var folder = Lampa.Template.get('cdn_mod_folder', {
             title: mainTitle,
@@ -1232,7 +1241,11 @@ function searchAnimevost(searchMovie) {
                 return empty('API AnimeVost не ответил ни по одному домену. Домен заблокирован вашей сетью — попробуйте VPN или другое зеркало.');
             }
             var d = ANIMEVOST_API_FALLBACKS[apiIdx++];
-            var netD = getText(modProxyEnc2t(d + '/search', '', true), handleAnimevostResult, tryApiDomain, 'name=' + encodeURIComponent(title), 8000);
+            console.warn('[CDN] animevost: пробую домен ' + d);
+            var netD = getText(modProxyEnc2t(d + '/search', '', true), handleAnimevostResult, function () {
+                console.warn('[CDN] animevost: домен не ответил: ' + d);
+                tryApiDomain();
+            }, 'name=' + encodeURIComponent(title), 8000);
             networks.push(netD);
         }
         tryApiDomain();
@@ -1266,12 +1279,6 @@ if (!savedFxDevId || savedFxDevId.length !== 16) {
     savedFxDevId = randomHex(16);
     Storage.set(KEY_FILMIX_DEVID, savedFxDevId);
 }
-
-var filmixState = {
-    maxQuality: 480,
-    checked: false,
-    devId: savedFxDevId
-};
 
 function searchFilmix(searchMovie) {
     var title = searchMovie._priorityQuery || object.search || searchMovie.title || searchMovie.name || '';
@@ -1484,9 +1491,9 @@ function searchFilmix(searchMovie) {
                 if (isProxied) addFxResults([]);
                 else requestSuggestions(modProxyEnc2t(FILMIX_SITE_HOST + '/api/v2/suggestions?search_word=' + encodeURIComponent(cleanQ),
                     'param/Origin=' + encodeURIComponent(FILMIX_SITE_HOST) + '/param/Referer=' + encodeURIComponent(FILMIX_SITE_HOST + '/') + '/param/User-Agent=' + encodeURIComponent(BASE_UA) + '/'), true);
-            }, function () {
+               }, function () {
                 if (destroyed) return;
-                console.warn('[CDN] filmix suggestions (' + (isProxied ? 'proxy' : 'direct') + '): ошибка сети');
+                if (isProxied) console.warn('[CDN] filmix suggestions: прямой и прокси не ответили');
                 if (isProxied) addFxResults([]);
                 else requestSuggestions(modProxyEnc2t(FILMIX_SITE_HOST + '/api/v2/suggestions?search_word=' + encodeURIComponent(cleanQ),
                     'param/Origin=' + encodeURIComponent(FILMIX_SITE_HOST) + '/param/Referer=' + encodeURIComponent(FILMIX_SITE_HOST + '/') + '/param/User-Agent=' + encodeURIComponent(BASE_UA) + '/'), true);
@@ -1604,6 +1611,10 @@ function rezkaForceUrl(rawUrl) {
 
 function getRezkaStream(element, call, error) {
     if (element.stream) return call(element);
+    if (!rezkaState.favs) {
+        Noty.show('HDrezka: ключ серий (favs) не получен со страницы. Проверьте куки/зеркало.', { time: 4000 });
+        return error('ключ серий (favs) не получен');
+    }
     var host = rezkaState.host || getRezkaMirror();
     var post = 'id=' + encodeURIComponent(rezkaState.filmId);
     if (rezkaState.isSerial) {
@@ -1989,8 +2000,11 @@ function searchRezka(searchMovie) {
         var defVoiceName = trMatch ? $(trMatch[one]).text().trim() : 'Оригинал';
 
         rezkaState = { host: activeHost || getRezkaMirror(), filmId: '', favs: '', title: title, isSerial: false, voices: [], seasons: [], episodes: [], voiceData: {} };
-        var favsM = str.match(/<input type="hidden" id="ctrl_favs" value="([^"]*)"/);
+        var favsM = str.match(/<input[^>]*id=["']ctrl_favs["'][^>]*value=["']([^"']*)["']/);
+        if (!favsM) favsM = str.match(/<input[^>]*value=["']([^"']*)["'][^>]*id=["']ctrl_favs["']/);
+        if (!favsM) favsM = str.match(/favs\s*[:=]\s*['"]([^'"]{8,})['"]/);
         if (favsM) rezkaState.favs = favsM[one];
+        if (!rezkaState.favs) console.warn('[CDN] rezka: favs не найден на странице');
 
         var defVoice = null;
         if (cdnSeries) {
@@ -2660,11 +2674,23 @@ networks = null;
                 var devId = filmixState.devId;
                 var tokenRetryDone = false;
 
+                function settingsFxGet(suffix, ok, err, tout) {
+                    var hosts = getFilmixHosts();
+                    var netH = new Lampa.Reguest();
+                    netH.timeout(tout || 8000);
+                    var hi = 0;
+                    function next() {
+                        if (hi >= hosts.length) return err && err({ status: 0 });
+                        netH["native"](hosts[hi++] + suffix, ok, next, false, { headers: { 'User-Agent': FILMIX_UA } });
+                    }
+                    next();
+                }
+
                 function startFilmixPing(codeToken) {
                     filmixPingTimer = setInterval(function () {
                         var netCheck = new Lampa.Reguest();
                         netCheck.timeout(8000);
-                        fxAppGet('/api/v2/user_profile' + filmixQueryParams(devId, codeToken), function (rawProf) {
+                        settingsFxGet('/api/v2/user_profile' + filmixQueryParams(devId, codeToken), function (rawProf) {
                             var prof = rawProf;
                             if (typeof prof === 'string') {
                                 try { prof = JSON.parse(prof); } catch (e) { prof = null; }
@@ -2700,7 +2726,7 @@ networks = null;
                             tokenRetryDone = true;
                             filmixState.devId = randomHex(16);
                             Storage.set(KEY_FILMIX_DEVID, filmixState.devId);
-                            fxAppGet('/api/v2/token_request' + filmixQueryParams(filmixState.devId, ''), function (raw2) {
+                            settingsFxGet('/api/v2/token_request' + filmixQueryParams(filmixState.devId, ''), function (raw2) {
                                 handleTokenResponse(raw2, false);
                             }, function (a) {
                                 modal.find('.selector').text('Ошибка сети (' + (a && a.status ? a.status : 'нет ответа') + ')');
@@ -2716,7 +2742,7 @@ networks = null;
                             tokenRetryDone = true;
                             filmixState.devId = randomHex(16);
                             Storage.set(KEY_FILMIX_DEVID, filmixState.devId);
-                            fxAppGet('/api/v2/token_request' + filmixQueryParams(filmixState.devId, ''), function (raw2) {
+                            settingsFxGet('/api/v2/token_request' + filmixQueryParams(filmixState.devId, ''), function (raw2) {
                                 handleTokenResponse(raw2, false);
                             }, function (a) {
                                 modal.find('.selector').text('Ошибка сети (' + (a && a.status ? a.status : 'нет ответа') + ')');
@@ -2725,7 +2751,7 @@ networks = null;
                     }
                 }
 
-                fxAppGet('/api/v2/token_request' + filmixQueryParams(devId, ''), function (rawFound) {
+                settingsFxGet('/api/v2/token_request' + filmixQueryParams(devId, ''), function (rawFound) {
                     handleTokenResponse(rawFound, false);
                 }, function (a) {
                     modal.find('.selector').text('Ошибка сети (' + (a && a.status ? a.status : 'нет ответа') + ')');
