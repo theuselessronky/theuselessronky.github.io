@@ -469,7 +469,7 @@
             onFocus() {
 				const d = getData();
 				if (d) setTimeout(() => state.update(d), 50);
-			}
+			},
             onHover() {
                 const d = getData();
                 if (d) state.update(d);
