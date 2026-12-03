@@ -705,14 +705,13 @@
         .new-interface .card {
             overflow: visible !important;
         }
-        .new-interface .card.card--wide,
-        .new-interface .card-episode {
-            width: 18.3em;
-            padding-bottom: 1.9em !important;
-            margin-bottom: 0 !important;
-            position: relative !important;
-            overflow: visible !important;
-        }
+		.new-interface .card.card--wide,
+		.new-interface .card-episode {
+			width: 18.3em;
+			padding-bottom: 1.9em !important;
+			margin-bottom: 0 !important;
+			overflow: visible !important;
+		}
 
         .new-interface-info {
             position: relative;
@@ -1005,7 +1004,35 @@
             margin-top: 0.45em !important;
         }
 
-        </style>`);
+        /* Анимации карточек должны быть выше соседних карточек и слоёв плагина,
+			но ниже меню/попапов (z-index >= 20 у Lampa обычно). */
+		.new-interface .items-line .card.focus,
+		.new-interface .items-line .card.selector.focus,
+		.new-interface .items-line .card.card--wide.focus,
+		.new-interface .items-line .card-episode.focus,
+		.new-interface .items-line .card:hover,
+		.new-interface .items-line .card.card--wide:hover,
+		.new-interface .items-line .card-episode:hover {
+		z-index: 50 !important;
+		position: relative;
+		}
+
+/* Контейнер строки не должен обрезать «всплывающую» карточку */
+.new-interface .items-line,
+.new-interface .items-line__body,
+.new-interface .items-line .scroll,
+.new-interface .items-line .scroll__body {
+    overflow: visible !important;
+}
+
+/* Сам слой new-interface не должен создавать контекст, обрезающий анимацию.
+   Оставляем z-index, но гарантируем, что внутренние карточки могут подняться. */
+.new-interface .items-line {
+    position: relative;
+    z-index: 1;
+}
+		
+		</style>`);
         $('body').append(Lampa.Template.get('new_interface_style_v3', {}, true));
     }
 
