@@ -999,12 +999,37 @@
 			z-index: 5;
 		}
 		
-		.new-interface .card.card--wide.focus,
-		.new-interface .card.card--wide:hover {
-			transform: translateY(-8px) scale(1.03) !important;
-			transition: transform 0.25s ease-out !important;
-			box-shadow: 0 10px 20px rgba(0,0,0,0.5) !important;
+		/* Базовое состояние: плавный возврат, рост карточки от нижнего края */
+		.new-interface .card,
+		.new-interface .card-episode {
+			transform-origin: 50% 100%;
+			transition: transform 0.25s ease-out, box-shadow 0.25s ease-out;
 		}
+
+		@keyframes stylish-card-jump {
+			0%   { transform: translateY(0)     scale(1);     }
+			35%  { transform: translateY(-13px) scale(1.06);  }
+			60%  { transform: translateY(-5px)  scale(1.01);  }
+			80%  { transform: translateY(-10px) scale(1.035); }
+			100% { transform: translateY(-8px)  scale(1.03);  }
+		}
+
+		.new-interface .card.focus,
+		.new-interface .card.selector.focus,
+		.new-interface .card-episode.focus,
+		.new-interface .card:hover {
+			animation: stylish-card-jump 0.45s ease-in-out both;
+			box-shadow: 0 10px 20px rgba(0, 0, 0, 0.5) !important;
+		}
+
+		/* Уважаем системное отключение анимаций в Лампе */
+		body.no--animation .new-interface .card.focus,
+		body.no--animation .new-interface .card-episode.focus,
+		body.no--animation .new-interface .card:hover {
+			animation: none !important;
+			transform: none !important;
+		}
+
 
 		/* Строка с фокусом — выше соседних строк */
 		.new-interface .items-line:has(.card.focus) {
@@ -1030,6 +1055,10 @@
 			padding-left: 0 !important;
 			padding-right: 0 !important;
 			border-radius: 0 !important;
+		}
+		
+		.new-interface .card-episode .card-episode__footer .card__age {
+			display: none !important;
 		}
 		
 	</style>`);
