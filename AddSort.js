@@ -531,57 +531,81 @@
         } catch (e) { }
     }
 
+    var arranging = false;
+
     function arrange() {
-        var root;
-        try { root = $(Lampa.Settings.render()); } catch (e) { return; }
-        if (!root || !root.length) return;
+        if (arranging) return;
+        arranging = true;
+        try {
+            var root;
+            try { root = $(Lampa.Settings.render()); } catch (e) { return; }
+            if (!root || !root.length) return;
 
-        var changed = false;
+            var changed = false;
 
-        root.find('.scroll__body').each(function () {
-            var body = $(this);
-            var folders = body.find('.settings-folder[data-component]');
-            if (!folders.length) return; // это не главное меню, а открытый раздел
+            root.find('.scroll__body').each(function () {
+                var body = $(this);
 
-            folders.each(function () {
-                var $f = $(this);
-                var comp = $f.attr('data-component');
-                if (!comp) return;
+                var folders = body.find('.settings-folder[data-component]');
+                var isMain = folders.length > 0 || body.find('.settings-folder').length > 0;
+                if (!isMain) return; // это не главное меню, а открытый раздел
 
-                var title = ($f.find('span').first().text() || $f.text() || '').trim();
-                if (title && state.titles[comp] !== title) {
-                    state.titles[comp] = title;
-                    changed = true;
+                ensureContainerFolder(body);
+
+                folders.each(function () {
+                    var $f = $(this);
+                    var comp = $f.attr('data-component');
+                    if (!comp) return;
+
+                    var title = ($f.find('span').first().text() || $f.text() || '').trim();
+                    if (title && state.titles[comp] !== title) {
+                        state.titles[comp] = title;
+                        changed = true;
+                    }
+
+                    // новый раздел — добавляем в порядок главного меню
+                    if (state.orderMain.indexOf(comp) === -1) {
+                        state.orderMain.push(comp);
+                        changed = true;
+                    }
+
+                    // незакреплённые разделы прячем в контейнер
+                    if (!isProtected(comp) && registered(comp)) {
+                        var hide = state.out.indexOf(comp) === -1;
+                        if ($f.hasClass('hide') !== hide) $f.toggleClass('hide', hide);
+                    }
+
+                    bindLong($f, 'main');
+                });
+
+                // применяем сохранённый порядок (только если реально надо)
+                var desired = mainList();
+                var current = [];
+                body.children('.settings-folder[data-component]').each(function () {
+                    current.push($(this).attr('data-component'));
+                });
+
+                var needReorder = false;
+                for (var k = 0; k < Math.max(desired.length, current.length); k++) {
+                    if (desired[k] !== current[k]) { needReorder = true; break; }
                 }
 
-                // новый раздел — добавляем в порядок главного меню
-                if (state.orderMain.indexOf(comp) === -1) {
-                    state.orderMain.push(comp);
-                    changed = true;
+                if (needReorder) {
+                    var frag = document.createDocumentFragment();
+                    desired.forEach(function (comp) {
+                        var el = body.find('.settings-folder[data-component="' + comp + '"]')[0];
+                        if (el) frag.appendChild(el);
+                    });
+                    body.append(frag);
                 }
 
-                // незакреплённые разделы прячем в контейнер
-                if (!isProtected(comp) && registered(comp)) {
-                    var hide = state.out.indexOf(comp) === -1;
-                    if ($f.hasClass('hide') !== hide) $f.toggleClass('hide', hide);
-                }
-
-                bindLong($f, 'main');
+                refocus(body);
             });
 
-            ensureContainerFolder(body);
-
-            // применяем сохранённый порядок
-            mainList().forEach(function (comp) {
-                var el = body.find('.settings-folder[data-component="' + comp + '"]')[0];
-
-                if (el && el.parentNode) el.parentNode.appendChild(el);
-            });
-
-            refocus(body);
-        });
-
-        if (changed) save();
+            if (changed) save();
+        } finally {
+            arranging = false;
+        }
     }
 
     function startObserver() {
