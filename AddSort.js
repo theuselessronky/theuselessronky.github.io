@@ -336,6 +336,7 @@
         }
         if (modal.row >= list.length) modal.row = Math.max(0, list.length - 1);
         paintModal();
+    }
 
     function focusModal() {
         try {
@@ -432,12 +433,12 @@
 
         var code = e.keyCode;
 
-        if (code === 38 || code === 87) { navRow(-1); return swallow(e); }
-        if (code === 40 || code === 83) { navRow(1); return swallow(e); }
-        if (code === 37 || code === 65) { navCol(-1); return swallow(e); }
-        if (code === 39 || code === 68) { navCol(1); return swallow(e); }
-        if (code === 13) { activate(); return swallow(e); }
-        if (code === 27 || code === 461 || code === 10009) { closeModal(); return swallow(e); }
+        if (code === 38 || code === 87) { modalNav(-1); return swallowKey(e); }
+        if (code === 40 || code === 83) { modalNav(1); return swallowKey(e); }
+        if (code === 37 || code === 65) { modalCol(-1); return swallowKey(e); }
+        if (code === 39 || code === 68) { modalCol(1); return swallowKey(e); }
+        if (code === 13) { activate(); return swallowKey(e); }
+        if (code === 27 || code === 461 || code === 10009) { closeModal(); return swallowKey(e); }
     }
 
     function swallowKey(e) {
@@ -546,7 +547,7 @@
         modal.kind = null;
         modal.body = null;
         modal.focus = null;
-        document.removeEventListener('keydown', keyHandler, true);
+        document.removeEventListener('keydown', modalKeyHandler, true);
         try { Lampa.Modal.close(); } catch (e) { }
         arrange();
         // Lampa может перерисовать список после закрытия — переставляем ещё раз с задержкой
