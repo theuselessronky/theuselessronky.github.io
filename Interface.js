@@ -402,6 +402,15 @@
 
     /* ================= КАРТОЧКИ ================= */
 
+		function setFocusLine(el) {
+			if (!el || !el.closest) return;
+			const line = el.closest('.items-line');
+			if (!line) return;
+			const prev = document.querySelector('.new-interface .__focus-line');
+			if (prev && prev !== line) prev.classList.remove('__focus-line');
+			line.classList.add('__focus-line');
+		}
+
 		function applyEpisodeClass(card) {
 			if (!card) return;
 			const el = typeof card.render === 'function' ? card.render(true) : null;
@@ -453,6 +462,7 @@
             return;
         }
         let label = seek || card.__newInterfaceLabel;
+        if (label && label.parentNode === element && label.textContent === text) return;
         if (!label) {
             label = document.createElement('div');
             label.className = 'new-interface-card-title';
@@ -492,15 +502,20 @@
         card.use({
             onFocus() {
 				const d = getData();
-				if (d) setTimeout(() => state.update(d), 50);
+				const el = typeof card.render === 'function' ? card.render(true) : null;
+				if (el) setFocusLine(el);
+				if (!d || state.lastData === d) return;
+				setTimeout(() => state.update(d), 50);
 			},
             onHover() {
                 const d = getData();
-                if (d) state.update(d);
+                if (!d || state.lastData === d) return;
+                state.update(d);
             },
             onTouch() {
                 const d = getData();
-                if (d) state.update(d);
+                if (!d || state.lastData === d) return;
+                state.update(d);
             },
             onVisible() {
                 applyEpisodeClass(card);
@@ -588,7 +603,8 @@
             onInstance(card) { applyToCard(card); },
             onActive(card, itemData) {
                 const current = getCardData(card, itemData);
-                if (current) state.update(current);
+                if (!current || state.lastData === current) return;
+                state.update(current);
             },
             onToggle() {
                 clearTimeout(toggleTimer);
@@ -630,9 +646,11 @@
                     if (!added) continue;
                     for (let j = 0; j < added.length; j++) {
                         const n = added[j];
-                        if (n && n.nodeType === 1 && (n.classList.contains('card') || n.classList.contains('card-episode') || (n.querySelector && n.querySelector('.card, .card-episode')))) {
-                            hasCard = true;
-                            break;
+                        if (n && n.nodeType === 1 && !n.classList.contains('new-interface-card-title')) {
+                            if (n.classList.contains('card') || n.classList.contains('card-episode') || (n.querySelector && n.querySelector('.card, .card-episode'))) {
+                                hasCard = true;
+                                break;
+                            }
                         }
                     }
                     if (hasCard) break;
@@ -996,14 +1014,6 @@
             padding-bottom: 0.7em !important;
 		}
 
-		/* Контейнеры строки не должны обрезать «всплывающую» карточку */
-		.new-interface .items-line,
-		.new-interface .items-line__body,
-		.new-interface .items-line .scroll,
-		.new-interface .items-line .scroll__body {
-			overflow: visible !important;
-		}
-
 		/* Межрядный отступ: чтобы названия рядов и карточки нижних рядов не наезжали */
 		.new-interface .items-line {
 			position: relative;
@@ -1023,7 +1033,7 @@
 		.new-interface .card,
 		.new-interface .card-episode {
 			transform-origin: 50% 100%;
-			transition: transform 0.25s ease-out, box-shadow 0.25s ease-out;
+			transition: transform 0.25s ease-out;
 		}
 
 		@keyframes stylish-card-jump {
@@ -1051,9 +1061,14 @@
 		}
 
 
-		/* Строка с фокусом — выше соседних строк */
-		.new-interface .items-line:has(.card.focus) {
+		/* Строка с фокусом: выше соседних строк + расцепление только у неё */
+		.new-interface .__focus-line {
 			z-index: 50;
+		}
+		.new-interface .__focus-line .items-line__body,
+		.new-interface .__focus-line .scroll,
+		.new-interface .__focus-line .scroll__body {
+			overflow: visible !important;
 		}
 		
 		/* Скрываем постер и фон под эпизодами, оставляя название и год */
