@@ -135,6 +135,10 @@
             };
             Lampa.Listener.follow('app', onReady);
         }
+		
+		if (!getSetting('stylish_bg_boxes', true)) {
+			document.body.classList.add('hide-info-boxes');
+		}
     }
 
     /* ================= ХЕЛПЕРЫ ================= */
@@ -421,12 +425,6 @@
 
         clearTimeout(card.__newInterfaceLabelTimer);
         const data = card.data || element.card_data;
-        if (!data || (!data.id && !data.backdrop_path && !data.poster_path)) {
-            const seekEmpty = element.querySelector('.new-interface-card-title');
-            if (seekEmpty && seekEmpty.parentNode) seekEmpty.parentNode.removeChild(seekEmpty);
-            card.__newInterfaceLabel = null;
-            return;
-        }
         const rawTitle = data.title ||
             data.name ||
             data.original_title ||
@@ -451,6 +449,12 @@
             element.appendChild(label);
         }
         card.__newInterfaceLabel = label;
+		if (element.classList.contains('card-episode')) {
+			const seekEmpty = element.querySelector('.new-interface-card-title');
+			if (seekEmpty && seekEmpty.parentNode) seekEmpty.parentNode.removeChild(seekEmpty);
+			card.__newInterfaceLabel = null;
+			return;
+		}
     }
 
     function decorateCard(state, card) {
@@ -544,9 +548,9 @@
             const cards = lineEl.querySelectorAll('.card, .card-episode');
             cards.forEach((el) => {
 				if (el.classList.contains('bookmarks-folder')) return;
+				if (el.classList.contains('card-episode')) return;
 				const viewEl = el.querySelector('.card__view');
                 const data = el.card_data || (viewEl && viewEl.card_data);
-                if (!data || (!data.id && !data.backdrop_path && !data.poster_path)) return;
                 const rawTitle = data.title || data.name || data.original_title || data.original_name || data.heading || data.label;
                 const text = rawTitle ? String(rawTitle).trim() : '';
                 if (!text) return;
@@ -653,7 +657,8 @@
             { name: 'stylish_show_year',    label: 'Год',                   desc: 'Показывать на фоне выделенной карточки' },
             { name: 'stylish_show_country', label: 'Страна',                desc: 'Показывать на фоне выделенной карточки' },
             { name: SHOTS_KEY,              label: 'Shots',                 desc: 'Показывать блок Shots на главной странице' },
-            { name: DESC_KEY,               label: 'Описание',              desc: 'Показывать описание на фоне выделенной карточки' }
+            { name: DESC_KEY,               label: 'Описание',              desc: 'Показывать описание на фоне выделенной карточки' },
+			{ name: 'stylish_bg_boxes',	 label: 'Полупрозрачные контейнеры', desc: 'Показывать подложку под описанием и метаданными на фоне' }
         ];
 
         params.forEach(function (p) {
@@ -662,8 +667,13 @@
                 param: { name: p.name, type: 'trigger', default: true },
                 field: { name: p.label, description: p.desc },
                 onChange: function () {
-                    if (window.__stylish_refresh) window.__stylish_refresh();
-                }
+					if (Lampa.Storage.get('stylish_bg_boxes', true)) {
+					document.body.classList.remove('hide-info-boxes');
+					} else {
+						document.body.classList.add('hide-info-boxes');
+					}
+					if (window.__stylish_refresh) window.__stylish_refresh();
+				}
             });
         });
     }
@@ -707,14 +717,15 @@
 			width: 18.3em;
 			padding-bottom: 1.9em;
 			margin-bottom: 0;
-			overflow: visible;
 		}
 
-		.new-interface .card__title,
-		.new-interface .card__age,
-		.new-interface .card__type,
-		.new-interface .card__head,
-		.new-interface .card__top { display: none !important; }
+		.new-interface .card:not(.card-episode) .card__title,
+		.new-interface .card:not(.card-episode) .card__age,
+		.new-interface .card:not(.card-episode) .card__type,
+		.new-interface .card:not(.card-episode) .card__head,
+		.new-interface .card:not(.card-episode) .card__top {
+			display: none !important;
+		}
 
         .new-interface-info {
             position: relative;
@@ -960,36 +971,10 @@
             transform: none !important;
         }
 
-        /* Вертикальные постеры: обрезка названия до 2 строк */
-        .card:not(.card--wide):not(.bookmarks-folder) .card__title {
-            display: -webkit-box !important;
-            -webkit-line-clamp: 2 !important;
-            line-clamp: 2 !important;
-            -webkit-box-orient: vertical !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-            white-space: normal !important;
-            height: auto !important;
-            line-height: 1.3em !important;
-            max-height: 2.65em !important;
-        }
-
         /* Увеличенная высота 2-й строки и отступ от года только на Android */
         body.is-android-device .card:not(.card--wide):not(.bookmarks-folder) {
             padding-bottom: 0.7em !important;
-        }
-        body.is-android-device .card:not(.card--wide):not(.bookmarks-folder) .card__title {
-            line-height: 1.35em !important;
-            max-height: 2.85em !important;
-            padding-bottom: 0.15em !important;
-            margin-bottom: 0.55em !important;
-        }
-        body.is-android-device .card:not(.card--wide):not(.bookmarks-folder) .card__age {
-            display: block !important;
-            white-space: nowrap !important;
-            line-height: 1.2em !important;
-            margin-top: 0.45em !important;
-        }
+		}
 
 		/* Контейнеры строки не должны обрезать «всплывающую» карточку */
 		.new-interface .items-line,
@@ -1013,10 +998,38 @@
 		.new-interface .items-line .card-episode.focus {
 			z-index: 5;
 		}
+		
+		.new-interface .card.card--wide.focus,
+		.new-interface .card.card--wide:hover {
+			transform: translateY(-8px) scale(1.03) !important;
+			transition: transform 0.25s ease-out !important;
+			box-shadow: 0 10px 20px rgba(0,0,0,0.5) !important;
+		}
 
 		/* Строка с фокусом — выше соседних строк */
 		.new-interface .items-line:has(.card.focus) {
 			z-index: 50;
+		}
+		
+		/* Скрываем постер и фон под эпизодами, оставляя название и год */
+		.new-interface .card-episode__footer .card__imgbox {
+			display: none !important;
+		}
+
+		/* Если фон задан через background у footer — убираем */
+		.new-interface .card-episode__footer {
+			background: transparent !important;
+			height: auto !important;
+			min-height: 0 !important;
+			padding-bottom: 0 !important;
+		}
+		
+		body.hide-info-boxes .new-interface-info__description,
+		body.hide-info-boxes .new-interface-info__right-bottom--boxed {
+			background: transparent !important;
+			padding-left: 0 !important;
+			padding-right: 0 !important;
+			border-radius: 0 !important;
 		}
 		
 	</style>`);
