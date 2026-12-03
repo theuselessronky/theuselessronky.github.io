@@ -29,7 +29,6 @@
     var KEY_KNOWN    = 'settings_additional_known_v2';  // все известные валидные разделы
     var KEY_INIT     = 'settings_additional_inited_v2'; // флаг первичной инициализации белого списка
 
-    var observer = null;
     var currentOpen = null;
     var modal = { kind: null, body: null, focus: null, row: 0, col: 0, open: false };
 
@@ -613,7 +612,6 @@
     function arrange() {
         if (arranging) return;
         arranging = true;
-        if (observer) observer.disconnect();
         try {
             var root;
             try { root = $(Lampa.Settings.render()); } catch (e) { return; }
@@ -626,7 +624,6 @@
                 var folders = body.find('.settings-folder[data-component]');
 
                 if (!folders.length) return;
-                // чужие подразделы меню — не наши пункты, не трогаем
                 if (!isMainMenuBody(body)) return;
 
                 folders.each(function () {
@@ -637,7 +634,6 @@
                     var isHiddenInDom = $f.hasClass('hide') || $f.css('display') === 'none';
                     var hiddenByUs = $f.attr('data-sa-hide') === 'true' || (state.known.indexOf(comp) !== -1 && state.out.indexOf(comp) === -1);
 
-                    // Чужие/системные скрытые пункты вообще не трогаем и не запоминаем
                     if (isHiddenInDom && !hiddenByUs) {
                         $f.attr('data-sa-external', 'true');
                         return;
@@ -671,7 +667,6 @@
 
                 ensureContainerFolder(body);
 
-                // Сортировка: меняем только реально существующие элементы
                 var desired = mainList();
                 var current = [];
                 body.find('.settings-folder[data-component]').each(function () {
@@ -684,20 +679,10 @@
                 }
 
                 if (needReorder) {
-                    var focusComp = body.find('.settings-folder.focus').attr('data-component');
-
                     desired.forEach(function (comp) {
                         var el = body.find('.settings-folder[data-component="' + comp + '"]').first()[0];
-                        // append переносит существующий элемент в конец — после цикла порядок = desired
                         if (el && el.parentNode) el.parentNode.appendChild(el);
                     });
-
-                    if (focusComp) {
-                        var $newFocus = body.find('.settings-folder[data-component="' + focusComp + '"]');
-                        if ($newFocus.length) {
-                            try { Lampa.Controller.collectionFocus($newFocus[0], body); } catch (e) { }
-                        }
-                    }
                 }
             });
 
@@ -707,28 +692,7 @@
             }
         } finally {
             arranging = false;
-            try {
-                var r = Lampa.Settings.render();
-                if (observer && r && r.length) {
-                    observer.observe(r[0], { childList: true, subtree: true });
-                }
-            } catch (e) { }
         }
-    }
-
-    function startObserver() {
-        if (observer) return true;
-        try {
-            var root = Lampa.Settings.render();
-            if (!root || !root.length) return false;
-
-            observer = new MutationObserver(function () {
-                arrange();
-            });
-
-            observer.observe(root[0], { childList: true, subtree: true });
-            return true;
-        } catch (e) { return false; }
     }
 
     /* ---------- старт ---------- */
@@ -750,12 +714,10 @@
 
         Lampa.Settings.listener.follow('open', function (e) {
             currentOpen = e.name || null;
-            startObserver();
-            arrange();
+            requestAnimationFrame(arrange);
         });
 
-        if (!startObserver()) setTimeout(startObserver, 1500);
-        arrange();
+        requestAnimationFrame(arrange);
     }
 
     if (window.appready) start();
