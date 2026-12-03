@@ -68,12 +68,16 @@
         try { return !!Lampa.SettingsApi.getComponent(comp); } catch (e) { return false; }
     }
 
-    // Берем только то, что реально отрисовано в главном меню (исключает скрытые/битые разделы)
+    // Только отрисованые в главном меню (исключает скрытые/битые разделы)
     function liveMainComponents() {
         var list = [];
         try {
             $(Lampa.Settings.render()).find('.scroll__body .settings-folder[data-component]').each(function () {
-                var c = $(this).attr('data-component');
+                var $el = $(this);
+                // Берем только реально отображаемые (без class hide и display: none)
+                if ($el.hasClass('hide') || $el.is(':hidden')) return;
+
+                var c = $el.attr('data-component');
                 if (c && list.indexOf(c) === -1) list.push(c);
             });
         } catch (e) { }
@@ -84,7 +88,8 @@
         // В контейнер попадает всё, что в out и не защищено
         var items = [];
         state.out.forEach(function(comp) {
-            if (!isProtected(comp) && registered(comp)) {
+            // Разрешаем даже если registered() пока false (Lampa могла еще не загрузить его)
+            if (!isProtected(comp)) {
                 items.push(comp);
             }
         });
@@ -116,18 +121,17 @@
     }
 
     function ensureContainerFolder(body) {
-        var existing = body.find('.settings-folder[data-component="' + COMPONENT + '"]').first();
-        if (existing.length) return;
-
-        var el = $('<div class="settings-folder selector" data-component="' + COMPONENT + '"><span>' + TITLE + '</span></div>');
-
-        el.on('hover:enter', function () {
-            try { Lampa.Settings.create(COMPONENT); }
-            catch (e) { Lampa.Noty.show('Не удалось открыть «' + TITLE + '»'); }
-        });
-
-        bindLong(el, 'main');
-        body.append(el);
+        // Удаляем дубли, если Lampa успела отрисовать его несколько раз
+        var $all = body.find('.settings-folder[data-component="' + COMPONENT + '"]');
+        if ($all.length > 1) {
+            $all.slice(1).remove();
+        }
+        
+        // Lampa создает элемент сама, нам нужно только навесить события
+        var $el = $all.first();
+        if (!$el.length) return;
+        
+        bindLong($el, 'main');
     }
 
     /* ---------- долгое нажатие ---------- */
@@ -211,18 +215,23 @@
         var live = liveMainComponents();
         var items = [];
 
+        // Сохраненный порядок (только если есть в DOM)
         state.orderMain.forEach(function (c) {
-            if (live.indexOf(c) !== -1 && items.indexOf(c) === -1) items.push(c);
+            if (c !== COMPONENT && live.indexOf(c) !== -1 && items.indexOf(c) === -1) items.push(c);
         });
+        
+        // Защищенные разделы
         PROTECTED.forEach(function (c) {
             if (live.indexOf(c) !== -1 && items.indexOf(c) === -1) items.push(c);
         });
-        if (live.indexOf(COMPONENT) !== -1 && items.indexOf(COMPONENT) === -1) items.push(COMPONENT);
         
-        // Добавляем скрытые разделы в конец списка для сортировки
+        // Всё остальное из live (добиваем в конец)
         live.forEach(function (c) {
             if (items.indexOf(c) === -1) items.push(c);
         });
+
+        // Контейнер — в самый конец
+        if (live.indexOf(COMPONENT) !== -1) items.push(COMPONENT);
 
         return items;
     }
@@ -460,8 +469,6 @@
                 
                 if (!folders.length) return;
 
-                ensureContainerFolder(body);
-
                 folders.each(function () {
                     var $f = $(this);
                     var comp = $f.attr('data-component');
@@ -486,6 +493,9 @@
                     bindLong($f, 'main');
                 });
 
+                ensureContainerFolder(body);
+
+                // Сортировка: меняем только реально существующие элементы
                 var desired = mainList();
                 var current = [];
                 body.children('.settings-folder[data-component]').each(function () {
@@ -498,12 +508,23 @@
                 }
 
                 if (needReorder) {
+                    // Запоминаем, какой элемент сейчас в фокусе, чтобы вернуть его
+                    var focusComp = $('.settings-folder.focus').attr('data-component');
+
                     var frag = document.createDocumentFragment();
                     desired.forEach(function (comp) {
-                        var el = body.find('.settings-folder[data-component="' + comp + '"]')[0];
+                        var el = body.children('.settings-folder[data-component="' + comp + '"]')[0];
                         if (el) frag.appendChild(el);
                     });
                     body.append(frag);
+
+                    // Возвращаем фокус именно на тот элемент, который был в фокусе, а не на первый
+                    if (focusComp) {
+                        var $newFocus = body.find('.settings-folder[data-component="' + focusComp + '"]');
+                        if ($newFocus.length) {
+                            try { Lampa.Controller.collectionFocus($newFocus[0], body); } catch (e) { }
+                        }
+                    }
                 }
             });
 
