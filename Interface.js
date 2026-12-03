@@ -402,13 +402,27 @@
 
     /* ================= КАРТОЧКИ ================= */
 
-    function applyEpisodeClass(card) {
-        if (!card) return;
-        const el = typeof card.render === 'function' ? card.render(true) : null;
-        const data = card.data || (el && el.card_data);
-        if (!isEpisodeItem(data)) return;
-        if (el) el.classList.add('episode-card');
-    }
+		function applyEpisodeClass(card) {
+			if (!card) return;
+			const el = typeof card.render === 'function' ? card.render(true) : null;
+			if (!el) return;
+
+			if (el.classList.contains('bookmarks-folder') || el.classList.contains('folder')) {
+				el.classList.remove('card--wide');
+				return;
+			}
+
+			const data = card.data || el.card_data || null;
+			
+			if (data && data.media_type === 'person') return;
+
+			if (isEpisodeItem(data)) {
+				el.classList.add('episode-card');
+			} else {
+				el.classList.remove('episode-card');
+				el.classList.add('card--wide');
+			}
+		}
 
 	function updateCardTitle(card) {
 		if (!card || typeof card.render !== 'function') return;
@@ -458,11 +472,17 @@
     }
 
     function decorateCard(state, card) {
-        if (!card || card.__newInterfaceCard || typeof card.use !== 'function') return;
-        card.__newInterfaceCard = true;
-		card.params = card.params || {};
-		card.params.style = card.params.style || {};
-		if (!card.params.style.name) card.params.style.name = 'wide';
+		if (!card || card.__newInterfaceCard || typeof card.use !== 'function') return;
+		card.__newInterfaceCard = true;
+
+		const el0 = typeof card.render === 'function' ? card.render(true) : null;
+		const isFolder = el0 && (el0.classList.contains('bookmarks-folder') || el0.classList.contains('folder'));
+
+		if (!isFolder) {
+			card.params = card.params || {};
+			card.params.style = card.params.style || {};
+			if (!card.params.style.name) card.params.style.name = 'wide';
+		}
 
         const getData = () => {
             const el = typeof card.render === 'function' ? card.render(true) : null;
