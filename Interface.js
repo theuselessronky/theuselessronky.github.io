@@ -181,6 +181,7 @@
 				if (!item.backdrop_path) item.backdrop_path = item.still_path;
 			}
 		});
+    Lampa.Utils.extendItemsParams(element.results, { style: { name: 'wide' } });
 	}	
 
     /* ================= СОСТОЯНИЕ ================= */
@@ -455,6 +456,9 @@
     function decorateCard(state, card) {
         if (!card || card.__newInterfaceCard || typeof card.use !== 'function') return;
         card.__newInterfaceCard = true;
+		 card.params = card.params || {};
+		card.params.style = card.params.style || {};
+		if (!card.params.style.name) card.params.style.name = 'wide';
 
         const getData = () => {
             const el = typeof card.render === 'function' ? card.render(true) : null;
@@ -463,9 +467,9 @@
 
         card.use({
             onFocus() {
-                const d = getData();
-                if (d) state.update(d);
-            },
+				const d = getData();
+				if (d) setTimeout(() => state.update(d), 50);
+			}
             onHover() {
                 const d = getData();
                 if (d) state.update(d);
@@ -698,14 +702,11 @@
         body.light--version::after {
             display: none !important;
         }
-        .new-interface .card {
-            overflow: visible !important;
-        }
 		.new-interface .card.card--wide,
 		.new-interface .card-episode {
 			width: 18.3em;
-			padding-bottom: 1.9em;
-			margin-bottom: 0;
+			padding-bottom: 1.9em !important;
+			margin-bottom: 0 !important;
 			overflow: visible;
 		}
 
@@ -1005,7 +1006,7 @@
 		.new-interface .items-line__body,
 		.new-interface .items-line .scroll,
 		.new-interface .items-line .scroll__body {
-		overflow: visible !important;
+			overflow: visible !important;
 		}
 
 		.new-interface .items-line {
@@ -1013,9 +1014,17 @@
 		z-index: 1;
 		}
 		
+		.new-interface .items-line .card.focus,
+		.new-interface .items-line .card.selector.focus,
+		.new-interface .items-line .card.card--wide.focus,
+		.new-interface .items-line .card-episode.focus {
+			z-index: 5;
+		}
+		
 	</style>`);
+
         $('body').append(Lampa.Template.get('new_interface_style_v3', {}, true));
-    }
+}
 
     /* ================= INFO PANEL ================= */
 
