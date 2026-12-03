@@ -84,10 +84,24 @@
     }
 
     // Что лежит в контейнере: всё незакреплённое, что не вернули в главное меню
+    // актуальный список компонентов, реально присутствующих в DOM главного меню
+    function liveMainComponents() {
+        var list = [];
+        try {
+            $(Lampa.Settings.render()).find('.scroll__body .settings-folder[data-component]').each(function () {
+                var c = $(this).attr('data-component');
+                if (c && list.indexOf(c) === -1) list.push(c);
+            });
+        } catch (e) { }
+        return list;
+    }
+
     function containerItems() {
+        var live = liveMainComponents();
         var items = [];
-        Object.keys(state.titles).forEach(function (comp) {
-            if (isProtected(comp) || state.out.indexOf(comp) !== -1) return;
+        live.forEach(function (comp) {
+            if (isProtected(comp)) return;
+            if (state.out.indexOf(comp) === -1) return;
             if (!registered(comp)) return;
             if (items.indexOf(comp) === -1) items.push(comp);
         });
@@ -164,8 +178,19 @@
     }
 
     function doLong(kind) {
-        if (modal.kind) return; // hover:long и мышиный таймер могут сработать вместе — окно открываем один раз
-        openSortModal(kind);
+        if (modal.kind) return;
+        if (kind === 'main') {
+            openSortModal();
+        } else {
+            var comp = $(document.activeElement).closest('[data-comp]').attr('data-comp');
+            if (!comp) {
+                try {
+                    var el = Lampa.Controller.enabled().controller().current();
+                    comp = $(el).closest('[data-comp]').attr('data-comp');
+                } catch (e) { }
+            }
+            if (comp) returnToMain(comp);
+        }
     }
 
     /* ---------- окно сортировки ---------- */
@@ -185,7 +210,9 @@
 
         $('head').append(
             '<style>' +
-            '.settings-additional-sort{padding:1.5em 1.8em}' +
+			'.settings-additional-sort{padding:1.2em 1.6em;max-height:70vh;overflow-y:auto;scrollbar-width:thin}' +
+			'.settings-additional-sort::-webkit-scrollbar{width:0.5em}' +
+			'.settings-additional-sort::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.2);border-radius:0.3em}' +
             '.settings-additional-sort__row{display:flex;align-items:center;background-color:rgba(0,0,0,0.3);border-radius:0.5em;margin-bottom:0.7em;padding:0.9em 1.1em}' +
             '.settings-additional-sort__name{flex:1;display:flex;align-items:center;font-size:1.15em;overflow:hidden}' +
             '.settings-additional-sort__name svg{width:1.6em;height:1.6em;margin-right:0.8em;flex:none}' +
@@ -212,13 +239,20 @@
 
     // порядок главного меню: закреплённые + контейнер + возвращённые из «Дополнительно»
     function mainList() {
-        var items = state.orderMain.slice();
+        var live = liveMainComponents();
+        var items = [];
 
-        PROTECTED.forEach(function (c) {
-            if (items.indexOf(c) === -1) items.push(c);
+        state.orderMain.forEach(function (c) {
+            if (live.indexOf(c) !== -1 && items.indexOf(c) === -1) items.push(c);
         });
-        if (items.indexOf(COMPONENT) === -1) items.push(COMPONENT);
+        PROTECTED.forEach(function (c) {
+            if (live.indexOf(c) !== -1 && items.indexOf(c) === -1) items.push(c);
+        });
+        if (live.indexOf(COMPONENT) !== -1 && items.indexOf(COMPONENT) === -1) items.push(COMPONENT);
         state.out.forEach(function (c) {
+            if (live.indexOf(c) !== -1 && items.indexOf(c) === -1) items.push(c);
+        });
+        live.forEach(function (c) {
             if (items.indexOf(c) === -1) items.push(c);
         });
 
@@ -229,10 +263,7 @@
         if (!modal.body) return;
         injectStyle();
 
-        var kind = modal.kind;
-        var list = kind === 'main'
-            ? mainList().filter(function (c) { return registered(c); })
-            : containerItems();
+        var list = mainList().filter(function (c) { return registered(c); });
         var body = modal.body.empty();
 
         if (!list.length) {
@@ -241,56 +272,42 @@
         }
 
         list.forEach(function (comp, i) {
-            var row = $('<div class="settings-additional-sort__row"></div>');
+            var row = $('<div class="settings-additional-sort__row" data-comp="' + comp + '"></div>');
 
             var name = $('<div class="settings-additional-sort__name"></div>');
             name.append(getIcon(comp)).append($('<span></span>').text(state.titles[comp] || comp));
             row.append(name);
 
-            var up = $('<div class="selector settings-additional-sort__up' + (i === 0 ? ' dim' : '') + '">' + SVG.up + '</div>');
-            var down = $('<div class="selector settings-additional-sort__down' + (i === list.length - 1 ? ' dim' : '') + '">' + SVG.down + '</div>');
+            var up = $('<div class="selector settings-additional-sort__up' + (i === 0 ? ' dim' : '') + '" data-comp="' + comp + '" data-ctrl="up">' + SVG.up + '</div>');
+            var down = $('<div class="selector settings-additional-sort__down' + (i === list.length - 1 ? ' dim' : '') + '" data-comp="' + comp + '" data-ctrl="down">' + SVG.down + '</div>');
 
-            up.on('hover:enter click', function () { shiftItem(kind, comp, -1); });
-            down.on('hover:enter click', function () { shiftItem(kind, comp, 1); });
+            up.on('hover:enter click', function () { shiftItem(comp, -1); });
+            down.on('hover:enter click', function () { shiftItem(comp, 1); });
 
             row.append(up, down);
 
-            var check;
+            var locked = isProtected(comp);
+            var visible = locked || state.out.indexOf(comp) === -1; // галочка = показывать в главном
+            var check = $('<div class="selector settings-additional-sort__check' + (locked ? ' locked' : '') + '" data-comp="' + comp + '" data-ctrl="check">' + (visible ? SVG.on : SVG.off) + '</div>');
 
-            if (kind === 'main') {
-                // закреплённые разделы и сам контейнер нельзя убирать из главного меню
-                var locked = isProtected(comp);
-                var checked = locked || state.out.indexOf(comp) !== -1;
-
-                check = $('<div class="selector settings-additional-sort__check' + (locked ? ' locked' : '') + '">' + (checked ? SVG.on : SVG.off) + '</div>');
-
-                if (!locked) {
-                    check.on('hover:enter click', function () { toggleMain(comp); });
-                }
-            } else {
-                check = $('<div class="selector settings-additional-sort__check">' + SVG.off + '</div>');
-                check.on('hover:enter click', function () { returnToMain(comp); });
+            if (!locked) {
+                check.on('hover:enter click', function () { toggleVisible(comp); });
             }
-
             row.append(check);
 
-            row.find('.selector').each(function () {
-                var $c = $(this);
-                $c.attr('data-comp', comp);
-                $c.attr('data-ctrl', $c.hasClass('settings-additional-sort__up') ? 'up' : $c.hasClass('settings-additional-sort__down') ? 'down' : 'check');
-
-                $c.on('hover:focus', function () {
-                    modal.focus = { comp: comp, ctrl: $c.attr('data-ctrl') };
-                });
+            row.find('.selector').on('hover:focus', function () {
+                modal.focus = { comp: comp, ctrl: $(this).attr('data-ctrl') };
             });
 
             body.append(row);
         });
 
-        body.append('<div class="settings-additional-sort__hint">' + (kind === 'main'
-            ? 'Стрелки — порядок разделов · галочка — показывать в главном меню (снята — раздел в «' + TITLE + '»)'
-            : 'Стрелки — порядок разделов · галочка — вернуть раздел в главное меню') + '</div>');
+        body.append('<div class="settings-additional-sort__hint">' +
+            'Галочка — раздел показывается в главном меню · стрелки — порядок · ' +
+            'снятая галочка переносит раздел в «' + TITLE + '»' +
+            '</div>');
 
+        attachScrollAndKeys(body);
         focusModal();
     }
 
@@ -307,85 +324,131 @@
         } catch (e) { }
     }
 
+    function attachScrollAndKeys(body) {
+        body.off('.saKeys');
+
+        body.on('wheel.saKeys', function (e) {
+            var delta = e.originalEvent && e.originalEvent.deltaY ? e.originalEvent.deltaY : 0;
+            body[0].scrollTop += delta;
+            e.preventDefault();
+        });
+
+        $(document).off('.saModalKeys');
+        $(document).on('keydown.saModalKeys', function (e) {
+            if (!modal.kind) return;
+            var key = e.key;
+
+            if (key === 'ArrowUp' || key === 'w' || key === 'W') {
+                body[0].scrollTop -= 40; e.preventDefault(); return;
+            }
+            if (key === 'ArrowDown' || key === 's' || key === 'S') {
+                body[0].scrollTop += 40; e.preventDefault(); return;
+            }
+            if (key === 'ArrowRight' || key === 'd' || key === 'D') {
+                moveFocus(1, body); e.preventDefault(); return;
+            }
+            if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
+                if (!moveFocus(-1, body)) { closeModal(); }
+                e.preventDefault(); return;
+            }
+            if (key === 'Escape' || key === 'Backspace') {
+                closeModal(); e.preventDefault(); return;
+            }
+        });
+    }
+
+    function moveFocus(dir, body) {
+        var $cur = body.find('.selector.focus').first();
+        if (!$cur.length) { $cur = body.find('.selector').first(); }
+        var $all = body.find('.selector');
+        var idx = $all.index($cur);
+        var next = idx + dir;
+        if (next < 0 || next >= $all.length) return false;
+        var $next = $all.eq(next);
+        try { Lampa.Controller.collectionFocus($next[0], body); } catch (e) { }
+        var top = $next[0].offsetTop;
+        var h = body[0].clientHeight;
+        if (top < body[0].scrollTop || top > body[0].scrollTop + h - 40) {
+            body[0].scrollTop = top - h / 2;
+        }
+        return true;
+    }
+	
     // перемещение раздела стрелками
-    function shiftItem(kind, comp, dir) {
-        var arr = kind === 'main' ? state.orderMain : state.orderAdd;
+     function shiftItem(comp, dir) {
+        var arr = state.orderMain;
         var i = arr.indexOf(comp);
+        if (i === -1) { arr.push(comp); i = arr.length - 1; }
         var j = i + dir;
-
-        if (i === -1 || j < 0 || j >= arr.length) return;
-
+        if (j < 0 || j >= arr.length) return;
         arr.splice(i, 1);
         arr.splice(j, 0, comp);
-
         save();
-
         modal.focus = { comp: comp, ctrl: dir < 0 ? 'up' : 'down' };
+        arrange();
         renderModal();
     }
 
-    // галочка в окне главного меню: показать/убрать раздел
-    function toggleMain(comp) {
+    // инвертированная логика: галочка = показывать в главном
+    function toggleVisible(comp) {
         var i = state.out.indexOf(comp);
-
         if (i === -1) {
-            // убираем в «Дополнительно»
-            var mi = state.orderMain.indexOf(comp);
-            if (mi !== -1) state.orderMain.splice(mi, 1);
+            state.out.push(comp);
             if (state.orderAdd.indexOf(comp) === -1) state.orderAdd.push(comp);
-
             Lampa.Noty.show('«' + (state.titles[comp] || comp) + '» перенесён в «' + TITLE + '»');
         } else {
-            // возвращаем в главное меню
             state.out.splice(i, 1);
             if (state.orderMain.indexOf(comp) === -1) state.orderMain.push(comp);
-
             Lampa.Noty.show('«' + (state.titles[comp] || comp) + '» возвращён в главное меню');
         }
-
         save();
         arrange();
         syncContainerParams();
-
-        if (currentOpen === COMPONENT) {
-            try { Lampa.Settings.update(); } catch (e) { }
-        }
-
         renderModal();
     }
 
     // галочка в окне контейнера: вернуть раздел в главное меню
     function returnToMain(comp) {
-        moveOut(comp);
+        var i = state.out.indexOf(comp);
+        if (i !== -1) {
+            state.out.splice(i, 1);
+            if (state.orderMain.indexOf(comp) === -1) state.orderMain.push(comp);
+            save();
+            Lampa.Noty.show('«' + (state.titles[comp] || comp) + '» возвращён в главное меню');
+        }
         arrange();
-        renderModal();
+        syncContainerParams();
+        if (currentOpen === COMPONENT) {
+            try { Lampa.Settings.update(); } catch (e) { }
+        }
     }
-
-    function openSortModal(kind) {
+	
+    function openSortModal() {
         if (modal.kind) return;
-
-        modal.kind = kind;
+        modal.kind = 'main';
         modal.focus = null;
 
         var html = $('<div class="settings-additional-sort"></div>');
 
         Lampa.Modal.open({
-            title: kind === 'main' ? 'Главное меню' : TITLE,
+            title: 'Главное меню',
             html: html,
             size: 'medium',
-            onBack: function () {
-                modal.kind = null;
-                modal.body = null;
-                modal.focus = null;
-                Lampa.Modal.close();
-
-                arrange();
-                if (currentOpen === COMPONENT) syncContainerParams();
-            }
+            onBack: function () { closeModal(); }
         });
 
         modal.body = html;
         renderModal();
+    }
+
+    function closeModal() {
+        modal.kind = null;
+        modal.body = null;
+        modal.focus = null;
+        $(document).off('.saModalKeys');
+        try { Lampa.Modal.close(); } catch (e) { }
+        arrange();
+        if (currentOpen === COMPONENT) syncContainerParams();
     }
 
     function moveOut(comp) {
@@ -442,7 +505,13 @@
                     catch (e) { Lampa.Noty.show('Не удалось открыть раздел'); }
                 },
                 onRender: function ($item) {
-                    bindLong($($item), 'add');
+                    var $el = $($item);
+                    $el.attr('data-comp', comp);
+                    bindLong($el, 'add');
+                    $el.on('hover:focus', function () {
+                        $('.settings-additional-item-focus').removeClass('settings-additional-item-focus');
+                        $el.addClass('settings-additional-item-focus');
+                    });
                 }
             });
         });
