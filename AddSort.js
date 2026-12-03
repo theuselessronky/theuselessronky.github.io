@@ -231,6 +231,8 @@
             '.settings-additional-sort__check.locked{opacity:0.35;pointer-events:none}' +
             '.settings-additional-sort__hint{opacity:0.5;font-size:0.95em;margin-top:1em}' +
             '.settings-additional-sort__empty{opacity:0.6;padding:2em 0;text-align:center}' +
+            '.settings-additional-param{display:flex !important;align-items:center}' +
+            '.settings-additional-param__body{flex:1;min-width:0}' +
             '</style>'
         );
     }
@@ -469,14 +471,17 @@
     }
     
     function shiftItem(comp, dir) {
-        var arr = state.orderMain;
-        var i = arr.indexOf(comp);
-        if (i === -1) { arr.push(comp); i = arr.length - 1; }
+        var list = mainList().filter(function (c) { return c !== COMPONENT; });
+        var i = list.indexOf(comp);
+        if (i === -1) return;
         var j = i + dir;
-        if (j < 0 || j >= arr.length) return;
-        arr.splice(i, 1);
-        arr.splice(j, 0, comp);
+        if (j < 0 || j >= list.length) return;
+
+        list.splice(i, 1);
+        list.splice(j, 0, comp);
+        state.orderMain = list;
         save();
+
         modal.focus = { comp: comp, col: dir < 0 ? 0 : 1 };
         arrange();
         renderModal();
@@ -573,12 +578,28 @@
                     description: 'Нажмите, чтобы открыть · удерживайте, чтобы вернуть'
                 },
                 onChange: function () {
-                    try { Lampa.Settings.create(comp); }
-                    catch (e) { Lampa.Noty.show('Не удалось открыть раздел'); }
+                    try {
+                        var $folder = mainMenuBody() ? mainMenuBody().find('.settings-folder[data-component="' + comp + '"]').first() : null;
+                        if ($folder && $folder.length) {
+                            $folder.trigger('hover:enter');
+                        } else {
+                            Lampa.Settings.create(comp);
+                        }
+                    } catch (e) { Lampa.Noty.show('Не удалось открыть раздел'); }
                 },
                 onRender: function ($item) {
+                    injectStyle();
                     var $el = $($item);
                     $el.attr('data-comp', comp);
+
+                    if (!$el.find('.settings-additional-sort__icon').length) {
+                        var $wrap = $('<div class="settings-additional-param__body"></div>');
+                        $el.children().appendTo($wrap);
+                        var $ic = getIcon(comp);
+                        $ic.css({ width: '1.8em', height: '1.8em', 'margin-right': '1em' });
+                        $el.addClass('settings-additional-param').prepend($ic).append($wrap);
+                    }
+
                     bindLong($el, 'add');
                 }
             });
@@ -592,6 +613,7 @@
     function arrange() {
         if (arranging) return;
         arranging = true;
+        if (observer) observer.disconnect();
         try {
             var root;
             try { root = $(Lampa.Settings.render()); } catch (e) { return; }
@@ -685,6 +707,12 @@
             }
         } finally {
             arranging = false;
+            try {
+                var r = Lampa.Settings.render();
+                if (observer && r && r.length) {
+                    observer.observe(r[0], { childList: true, subtree: true });
+                }
+            } catch (e) { }
         }
     }
 
@@ -695,12 +723,7 @@
             if (!root || !root.length) return false;
 
             observer = new MutationObserver(function () {
-                observer.disconnect();
-                try {
-                    arrange();
-                } finally {
-                    observer.observe(root[0], { childList: true, subtree: true });
-                }
+                arrange();
             });
 
             observer.observe(root[0], { childList: true, subtree: true });
@@ -729,10 +752,6 @@
             currentOpen = e.name || null;
             startObserver();
             arrange();
-
-            if (currentOpen === COMPONENT) {
-                syncContainerParams();
-            }
         });
 
         if (!startObserver()) setTimeout(startObserver, 1500);
