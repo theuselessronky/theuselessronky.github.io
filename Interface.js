@@ -173,16 +173,15 @@
      return false;
     }
 
-    function prepareLineData(element) {
-        if (!element || !Array.isArray(element.results)) return;
-        element.results.forEach(function (item) {
-            if (!item) return;
-            if (item.still_path && (item.episode_number !== undefined || item.season_number !== undefined)) {
-                if (!item.backdrop_path) item.backdrop_path = item.still_path;
-            }
-        });
-        Lampa.Utils.extendItemsParams(element.results, { style: { name: 'wide' } });
-    }	
+	function prepareLineData(element) {
+		if (!element || !Array.isArray(element.results)) return;
+		element.results.forEach(function (item) {
+			if (!item) return;
+			if (item.still_path && (item.episode_number !== undefined || item.season_number !== undefined)) {
+				if (!item.backdrop_path) item.backdrop_path = item.still_path;
+			}
+		});
+	}	
 
     /* ================= СОСТОЯНИЕ ================= */
 
@@ -456,9 +455,6 @@
     function decorateCard(state, card) {
         if (!card || card.__newInterfaceCard || typeof card.use !== 'function') return;
         card.__newInterfaceCard = true;
-        card.params = card.params || {};
-        card.params.style = card.params.style || {};
-        if (!card.params.style.name) card.params.style.name = 'wide';
 
         const getData = () => {
             const el = typeof card.render === 'function' ? card.render(true) : null;
@@ -708,9 +704,9 @@
 		.new-interface .card.card--wide,
 		.new-interface .card-episode {
 			width: 18.3em;
-			padding-bottom: 1.9em !important;
-			margin-bottom: 0 !important;
-			overflow: visible !important;
+			padding-bottom: 1.9em;
+			margin-bottom: 0;
+			overflow: visible;
 		}
 
         .new-interface-info {
@@ -1003,15 +999,6 @@
             line-height: 1.2em !important;
             margin-top: 0.45em !important;
         }
-
-		/* Поднимаем карточку в фокусе по z-index, но НЕ трогаем её position и НЕ используем
-		!important — Lampa сама управляет position/transform/z-index для «продвинутых анимаций». */
-		.new-interface .items-line .card.focus,
-		.new-interface .items-line .card.selector.focus,
-		.new-interface .items-line .card.card--wide.focus,
-		.new-interface .items-line .card-episode.focus {
-		z-index: 5;
-		}
 
 		/* Контейнеры строки не должны обрезать «всплывающую» карточку */
 		.new-interface .items-line,
