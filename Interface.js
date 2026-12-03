@@ -410,13 +410,6 @@
 		if (!card || typeof card.render !== 'function') return;
 		const element = card.render(true);
 		if (!element) return;
-
-		if (element.classList.contains('card--wide') || element.classList.contains('card-episode')) {
-			const seekEmpty = element.querySelector('.new-interface-card-title');
-			if (seekEmpty && seekEmpty.parentNode) seekEmpty.parentNode.removeChild(seekEmpty);
-			card.__newInterfaceLabel = null;
-			return;
-		}
 		if (!element.isConnected) {
 			clearTimeout(card.__newInterfaceLabelTimer);
 			card.__newInterfaceLabelTries = (card.__newInterfaceLabelTries || 0) + 1;
@@ -551,7 +544,6 @@
             const cards = lineEl.querySelectorAll('.card, .card-episode');
             cards.forEach((el) => {
 				if (el.classList.contains('bookmarks-folder')) return;
-				if (el.classList.contains('card--wide') || el.classList.contains('card-episode')) return;
 				const viewEl = el.querySelector('.card__view');
                 const data = el.card_data || (viewEl && viewEl.card_data);
                 if (!data || (!data.id && !data.backdrop_path && !data.poster_path)) return;
@@ -713,10 +705,16 @@
 		.new-interface .card.card--wide,
 		.new-interface .card-episode {
 			width: 18.3em;
-			padding-bottom: 1.9em
-			margin-bottom: 0
+			padding-bottom: 1.9em;
+			margin-bottom: 0;
 			overflow: visible;
 		}
+
+		.new-interface .card__title,
+		.new-interface .card__age,
+		.new-interface .card__type,
+		.new-interface .card__head,
+		.new-interface .card__top { display: none !important; }
 
         .new-interface-info {
             position: relative;
