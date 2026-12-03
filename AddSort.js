@@ -15,7 +15,8 @@
     var COMPONENT = 'settings_additional';
     var TITLE = 'Дополнительно';
 
-    var PROTECTED = [
+    // Разделы, которые при самом первом запуске остаются в главном меню (но их можно убрать в «Дополнительно»)
+    var DEFAULT_MAIN = [
         'account', 'interface', 'content_rows', 'player', 'parser',
         'server', 'tmdb', 'plugins', 'parental_control', 'data',
         'remote_configuration', 'more', 'add_plugin'
@@ -25,9 +26,10 @@
     var KEY_TITLES   = 'settings_additional_titles';
     var KEY_ORD_MAIN = 'settings_additional_order_main';
     var KEY_ORD_ADD  = 'settings_additional_order_add';
+    var KEY_KNOWN    = 'settings_additional_known';  // все известные валидные разделы
+    var KEY_INIT     = 'settings_additional_inited'; // флаг первичной инициализации белого списка
 
     var observer = null;
-    var arrangeTimer = null;
     var currentOpen = null;
     var modal = { kind: null, body: null, focus: null, row: 0, col: 0, open: false };
 
@@ -35,7 +37,8 @@
         out: load(KEY_OUT, []),
         titles: load(KEY_TITLES, {}),
         orderMain: load(KEY_ORD_MAIN, []),
-        orderAdd: load(KEY_ORD_ADD, [])
+        orderAdd: load(KEY_ORD_ADD, []),
+        known: load(KEY_KNOWN, [])
     };
 
     /* ---------- хранилище ---------- */
@@ -56,12 +59,13 @@
         Lampa.Storage.set(KEY_TITLES, state.titles);
         Lampa.Storage.set(KEY_ORD_MAIN, state.orderMain);
         Lampa.Storage.set(KEY_ORD_ADD, state.orderAdd);
+        Lampa.Storage.set(KEY_KNOWN, state.known);
     }
 
     /* ---------- правила ---------- */
 
     function isProtected(comp) {
-        return comp === COMPONENT || PROTECTED.indexOf(comp) !== -1;
+        return comp === COMPONENT;
     }
 
     function registered(comp) {
@@ -88,8 +92,7 @@
         return found;
     }
 
-    // Разделы главного меню: наши скрытые (data-sa-hide) — включаем,
-    // чужие скрытые (data-sa-external, class="hide" без нашей метки) — нигде не фигурируют
+    // Берем только видимые разделы + те, которые скрыли МЫ САМИ (есть в state.known, но не в state.out)
     function liveMainComponents() {
         var list = [];
         var $body = mainMenuBody();
@@ -97,33 +100,32 @@
 
         $body.find('.settings-folder[data-component]').each(function () {
             var $el = $(this);
-            if ($el.attr('data-sa-external')) return;
-            if (($el.hasClass('hide') || $el.is(':hidden')) && !$el.attr('data-sa-hide')) return;
-
             var c = $el.attr('data-component');
-            if (c && list.indexOf(c) === -1) list.push(c);
+            if (!c) return;
+
+            var isHiddenInDom = $el.hasClass('hide') || $el.css('display') === 'none';
+            var hiddenByUs = $el.attr('data-sa-hide') === 'true' || (state.known.indexOf(c) !== -1 && state.out.indexOf(c) === -1);
+
+            if (isHiddenInDom && !hiddenByUs) return;
+
+            if (list.indexOf(c) === -1) list.push(c);
         });
         return list;
     }
 
-    var lastContainerItems = null; // кэш: пока главное меню не в DOM, берём последний известный список
-
     function containerItems() {
-        // В контейнере всё незакреплённое, чего нет в белом списке главного меню
-        var $body = mainMenuBody();
-        if (!$body || !$body.length) {
-            return lastContainerItems ? lastContainerItems.slice() : [];
-        }
+        var source = liveMainComponents();
+        if (!source.length) source = state.known.slice();
 
         var items = [];
-        liveMainComponents().forEach(function (comp) {
+        source.forEach(function (comp) {
             if (isProtected(comp) || state.out.indexOf(comp) !== -1) return;
             if (items.indexOf(comp) === -1) items.push(comp);
         });
 
         items.sort(function (a, b) {
-            var ia = state.orderAdd.indexOf(a); if (ia === -1) ia = items.length;
-            var ib = state.orderAdd.indexOf(b); if (ib === -1) ib = items.length;
+            var ia = state.orderAdd.indexOf(a); if (ia === -1) ia = 999;
+            var ib = state.orderAdd.indexOf(b); if (ib === -1) ib = 999;
             return ia - ib;
         });
 
@@ -132,7 +134,6 @@
             save();
         }
 
-        lastContainerItems = items;
         return items;
     }
 
@@ -219,8 +220,9 @@
             '.settings-additional-sort::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.2);border-radius:0.3em}' +
             '.settings-additional-sort__row{display:flex;align-items:center;background-color:rgba(0,0,0,0.3);border-radius:0.5em;margin-bottom:0.7em;padding:0.9em 1.1em}' +
             '.settings-additional-sort__name{flex:1;display:flex;align-items:center;font-size:1.15em;overflow:hidden}' +
-            '.settings-additional-sort__name svg{width:1.6em;height:1.6em;margin-right:0.8em;flex:none}' +
-            '.settings-additional-sort__name i,.settings-additional-sort__name img{width:1.6em;height:1.6em;margin-right:0.8em;flex:none;background-color:#ffffff;object-fit:contain;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}' +
+            '.settings-additional-sort__icon{width:1.6em;height:1.6em;margin-right:0.8em;flex:none;display:flex;align-items:center;justify-content:center}' +
+            '.settings-additional-sort__icon svg,.settings-additional-sort__icon img{width:100%;height:100%;object-fit:contain;background:transparent !important}' +
+            '.settings-additional-sort__icon i{width:100%;height:100%;display:block;background-color:#ffffff;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}' +
             '.settings-additional-sort__name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
             '.settings-additional-sort__up,.settings-additional-sort__down,.settings-additional-sort__check{width:2.6em;height:2.6em;flex:none;display:flex;align-items:center;justify-content:center;border-radius:0.4em;margin-left:0.8em}' +
             '.settings-additional-sort__up svg,.settings-additional-sort__down svg,.settings-additional-sort__check svg{width:1.7em;height:1.7em}' +
@@ -234,17 +236,25 @@
     }
 
     function getIcon(comp) {
+        var wrap = $('<div class="settings-additional-sort__icon"></div>');
         try {
             var $root = mainMenuBody();
             if (!$root || !$root.length) $root = $(Lampa.Settings.render());
 
             var $f = $root.find('.settings-folder[data-component="' + comp + '"]').first();
             if ($f.length) {
-                var ic = $f.children().not('span').first();
-                if (ic.length) return ic.clone();
+                var ic = $f.find('.settings-folder__icon').first();
+                if (!ic.length) ic = $f.children().not('span, .settings-folder__name').first();
+                if (ic.length) {
+                    var clone = ic.clone();
+                    clone.removeClass('settings-folder__icon');
+                    wrap.append(clone);
+                    return wrap;
+                }
             }
         } catch (e) { }
-        return $('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/></svg>');
+        wrap.append('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/></svg>');
+        return wrap;
     }
 
     function mainList() {
@@ -284,22 +294,7 @@
             var row = $('<div class="settings-additional-sort__row" data-comp="' + comp + '"></div>');
 
             var name = $('<div class="settings-additional-sort__name"></div>');
-            var ic = getIcon(comp);
-            ic.css({ width: '1.6em', height: '1.6em', 'margin-right': '0.8em', flex: 'none' });
-            if (!ic.is('svg, img')) {
-                ic.css({
-                    'background-size': 'contain',
-                    'background-position': 'center',
-                    'background-repeat': 'no-repeat',
-                    '-webkit-mask-size': 'contain',
-                    '-webkit-mask-position': 'center',
-                    '-webkit-mask-repeat': 'no-repeat',
-                    'mask-size': 'contain',
-                    'mask-position': 'center',
-                    'mask-repeat': 'no-repeat'
-                });
-            }
-            name.append(ic).append($('<span></span>').text(state.titles[comp] || comp));
+            name.append(getIcon(comp)).append($('<span></span>').text(state.titles[comp] || comp));
             row.append(name);
 
             var up = $('<div class="selector settings-additional-sort__up' + (i === 0 ? ' dim' : '') + '" data-comp="' + comp + '" data-ctrl="up">' + SVG.up + '</div>');
@@ -568,6 +563,8 @@
         if (!items.length) return;
 
         items.forEach(function (comp) {
+            if (!registered(comp) && state.known.indexOf(comp) === -1) return;
+
             Lampa.SettingsApi.addParam({
                 component: COMPONENT,
                 param: { name: COMPONENT + '_item_' + comp, type: 'button' },
@@ -615,7 +612,21 @@
                     var comp = $f.attr('data-component');
                     if (!comp) return;
 
-                    var title = ($f.find('span').first().text() || $f.text() || '').trim();
+                    var isHiddenInDom = $f.hasClass('hide') || $f.css('display') === 'none';
+                    var hiddenByUs = $f.attr('data-sa-hide') === 'true' || (state.known.indexOf(comp) !== -1 && state.out.indexOf(comp) === -1);
+
+                    // Чужие/системные скрытые пункты вообще не трогаем и не запоминаем
+                    if (isHiddenInDom && !hiddenByUs) {
+                        $f.attr('data-sa-external', 'true');
+                        return;
+                    }
+
+                    if (state.known.indexOf(comp) === -1) {
+                        state.known.push(comp);
+                        changed = true;
+                    }
+
+                    var title = ($f.find('.settings-folder__name').first().text() || $f.find('span').first().text() || $f.text() || '').trim();
                     if (title && state.titles[comp] !== title) {
                         state.titles[comp] = title;
                         changed = true;
@@ -627,14 +638,6 @@
                     }
 
                     if (!isProtected(comp)) {
-                        // чужие скрытия не трогаем: раздел скрыт автором — он не фигурирует нигде
-                        if ($f.hasClass('hide') && !$f.attr('data-sa-hide')) {
-                            $f.attr('data-sa-external', 'true');
-                            return;
-                        }
-
-                        // по умолчанию раздел скрыт и живёт в «Дополнительно»;
-                        // в главном меню он только если попал в белый список (галочка)
                         var hide = state.out.indexOf(comp) === -1;
                         if (hide) $f.attr('data-sa-hide', 'true');
                         else $f.removeAttr('data-sa-hide');
@@ -676,7 +679,10 @@
                 }
             });
 
-            if (changed) save();
+            if (changed) {
+                save();
+                syncContainerParams();
+            }
         } finally {
             arranging = false;
         }
@@ -689,8 +695,7 @@
             if (!root || !root.length) return false;
 
             observer = new MutationObserver(function () {
-                clearTimeout(arrangeTimer);
-                arrangeTimer = setTimeout(arrange, 50);
+                arrange();
             });
 
             observer.observe(root[0], { childList: true, subtree: true });
@@ -703,6 +708,15 @@
     function start() {
         if (!Lampa.SettingsApi) return;
 
+        // При первом запуске заполняем белый список стандартными разделами по умолчанию
+        if (!Lampa.Storage.get(KEY_INIT, false)) {
+            DEFAULT_MAIN.forEach(function (c) {
+                if (state.out.indexOf(c) === -1) state.out.push(c);
+            });
+            Lampa.Storage.set(KEY_INIT, true);
+            save();
+        }
+
         registerContainer();
         syncContainerParams();
 
@@ -711,14 +725,12 @@
             startObserver();
             arrange();
 
-            // пересобираем содержимое контейнера уже после того, как arrange
-            // разложил и разметил разделы — но только пока на экране главное меню
-            if (currentOpen !== COMPONENT && mainMenuBody()) {
-                setTimeout(syncContainerParams, 150);
+            if (currentOpen === COMPONENT) {
+                syncContainerParams();
             }
         });
 
-        if (!startObserver()) setTimeout(startObserver, 3000);
+        if (!startObserver()) setTimeout(startObserver, 1500);
         arrange();
     }
 
