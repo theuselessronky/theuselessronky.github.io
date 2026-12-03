@@ -406,10 +406,17 @@
         if (el) el.classList.add('episode-card');
     }
 
-    function updateCardTitle(card) {
-        if (!card || typeof card.render !== 'function') return;
-        const element = card.render(true);
-        if (!element) return;
+	function updateCardTitle(card) {
+		if (!card || typeof card.render !== 'function') return;
+		const element = card.render(true);
+		if (!element) return;
+
+		if (element.classList.contains('card--wide') || element.classList.contains('card-episode')) {
+			const seekEmpty = element.querySelector('.new-interface-card-title');
+			if (seekEmpty && seekEmpty.parentNode) seekEmpty.parentNode.removeChild(seekEmpty);
+			card.__newInterfaceLabel = null;
+			return;
+		}
 		if (!element.isConnected) {
 			clearTimeout(card.__newInterfaceLabelTimer);
 			card.__newInterfaceLabelTries = (card.__newInterfaceLabelTries || 0) + 1;
@@ -456,7 +463,7 @@
     function decorateCard(state, card) {
         if (!card || card.__newInterfaceCard || typeof card.use !== 'function') return;
         card.__newInterfaceCard = true;
-		 card.params = card.params || {};
+		card.params = card.params || {};
 		card.params.style = card.params.style || {};
 		if (!card.params.style.name) card.params.style.name = 'wide';
 
@@ -543,8 +550,9 @@
             if (!lineEl || !lineEl.querySelectorAll) return;
             const cards = lineEl.querySelectorAll('.card, .card-episode');
             cards.forEach((el) => {
-                if (el.classList.contains('bookmarks-folder')) return;
-                const viewEl = el.querySelector('.card__view');
+				if (el.classList.contains('bookmarks-folder')) return;
+				if (el.classList.contains('card--wide') || el.classList.contains('card-episode')) return;
+				const viewEl = el.querySelector('.card__view');
                 const data = el.card_data || (viewEl && viewEl.card_data);
                 if (!data || (!data.id && !data.backdrop_path && !data.poster_path)) return;
                 const rawTitle = data.title || data.name || data.original_title || data.original_name || data.heading || data.label;
@@ -705,8 +713,8 @@
 		.new-interface .card.card--wide,
 		.new-interface .card-episode {
 			width: 18.3em;
-			padding-bottom: 1.9em !important;
-			margin-bottom: 0 !important;
+			padding-bottom: 1.9em
+			margin-bottom: 0
 			overflow: visible;
 		}
 
@@ -906,22 +914,6 @@
             font-size: 0.8em;
         }
 
-        .new-interface .card__title,
-        .new-interface .card__age,
-        .new-interface .card__type,
-        .new-interface .card__head,
-        .new-interface .card__top { display: none !important; }
-
-
-        .new-interface .card.episode-card .card__poster,
-        .new-interface .card.episode-card .card__img,
-        .new-interface .card.episode-card .card__view > img { display: none !important; }
-        .new-interface .card.episode-card .card__view {
-            background-size: cover;
-            background-position: center;
-        }
-
-
         .new-interface-card-title {
             position: relative !important;
             left: auto !important;
@@ -1009,16 +1001,24 @@
 			overflow: visible !important;
 		}
 
+		/* Межрядный отступ: чтобы названия рядов и карточки нижних рядов не наезжали */
 		.new-interface .items-line {
-		position: relative;
-		z-index: 1;
+			position: relative;
+			z-index: 1;
+			padding-bottom: 2.5em;
 		}
-		
+
+		/* Карточка в фокусе — выше соседей внутри строки */
 		.new-interface .items-line .card.focus,
 		.new-interface .items-line .card.selector.focus,
 		.new-interface .items-line .card.card--wide.focus,
 		.new-interface .items-line .card-episode.focus {
 			z-index: 5;
+		}
+
+		/* Строка с фокусом — выше соседних строк */
+		.new-interface .items-line:has(.card.focus) {
+			z-index: 50;
 		}
 		
 	</style>`);
