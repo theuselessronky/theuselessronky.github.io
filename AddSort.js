@@ -22,12 +22,12 @@
         'remote_configuration', 'more', 'add_plugin'
     ];
 
-    var KEY_OUT      = 'settings_additional_hidden'; // белый список: разделы, показываемые в главном меню
-    var KEY_TITLES   = 'settings_additional_titles';
-    var KEY_ORD_MAIN = 'settings_additional_order_main';
-    var KEY_ORD_ADD  = 'settings_additional_order_add';
-    var KEY_KNOWN    = 'settings_additional_known';  // все известные валидные разделы
-    var KEY_INIT     = 'settings_additional_inited'; // флаг первичной инициализации белого списка
+    var KEY_OUT      = 'settings_additional_hidden_v2'; // белый список: разделы, показываемые в главном меню
+    var KEY_TITLES   = 'settings_additional_titles_v2';
+    var KEY_ORD_MAIN = 'settings_additional_order_main_v2';
+    var KEY_ORD_ADD  = 'settings_additional_order_add_v2';
+    var KEY_KNOWN    = 'settings_additional_known_v2';  // все известные валидные разделы
+    var KEY_INIT     = 'settings_additional_inited_v2'; // флаг первичной инициализации белого списка
 
     var observer = null;
     var currentOpen = null;
@@ -695,7 +695,12 @@
             if (!root || !root.length) return false;
 
             observer = new MutationObserver(function () {
-                arrange();
+                observer.disconnect();
+                try {
+                    arrange();
+                } finally {
+                    observer.observe(root[0], { childList: true, subtree: true });
+                }
             });
 
             observer.observe(root[0], { childList: true, subtree: true });
