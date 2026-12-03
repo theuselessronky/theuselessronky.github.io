@@ -24,6 +24,7 @@
 
     var KEY_OUT      = 'settings_additional_hidden_v2'; // белый список: разделы, показываемые в главном меню
     var KEY_TITLES   = 'settings_additional_titles_v2';
+    var KEY_ICONS    = 'settings_additional_icons_v2';  // кэш иконок из scroll__body
     var KEY_ORD_MAIN = 'settings_additional_order_main_v2';
     var KEY_ORD_ADD  = 'settings_additional_order_add_v2';
     var KEY_KNOWN    = 'settings_additional_known_v2';  // все известные валидные разделы
@@ -35,6 +36,7 @@
     var state = {
         out: load(KEY_OUT, []),
         titles: load(KEY_TITLES, {}),
+        icons: load(KEY_ICONS, {}),
         orderMain: load(KEY_ORD_MAIN, []),
         orderAdd: load(KEY_ORD_ADD, []),
         known: load(KEY_KNOWN, [])
@@ -56,6 +58,7 @@
     function save() {
         Lampa.Storage.set(KEY_OUT, state.out);
         Lampa.Storage.set(KEY_TITLES, state.titles);
+        Lampa.Storage.set(KEY_ICONS, state.icons);
         Lampa.Storage.set(KEY_ORD_MAIN, state.orderMain);
         Lampa.Storage.set(KEY_ORD_ADD, state.orderAdd);
         Lampa.Storage.set(KEY_KNOWN, state.known);
@@ -254,6 +257,12 @@
                 }
             }
         } catch (e) { }
+
+        if (state.icons[comp]) {
+            wrap.html(state.icons[comp]);
+            return wrap;
+        }
+
         wrap.append('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/></svg>');
         return wrap;
     }
@@ -578,18 +587,14 @@
                 },
                 onChange: function () {
                     try {
-                        var $folder = mainMenuBody() ? mainMenuBody().find('.settings-folder[data-component="' + comp + '"]').first() : null;
-                        if ($folder && $folder.length) {
-                            $folder.trigger('hover:enter');
-                        } else {
-                            Lampa.Settings.create(comp);
-                        }
+                        Lampa.Settings.create(comp, { back: COMPONENT });
                     } catch (e) { Lampa.Noty.show('Не удалось открыть раздел'); }
                 },
                 onRender: function ($item) {
                     injectStyle();
                     var $el = $($item);
                     $el.attr('data-comp', comp);
+                    $el.addClass('settings-folder');
 
                     if (!$el.find('.settings-additional-sort__icon').length) {
                         var $wrap = $('<div class="settings-additional-param__body"></div>');
@@ -648,6 +653,17 @@
                     if (title && state.titles[comp] !== title) {
                         state.titles[comp] = title;
                         changed = true;
+                    }
+
+                    var $ic = $f.find('.settings-folder__icon').first();
+                    if (!$ic.length) $ic = $f.children().not('span, .settings-folder__name').first();
+                    if ($ic.length) {
+                        var $clone = $ic.clone().removeClass('settings-folder__icon');
+                        var iconHtml = $clone[0].outerHTML;
+                        if (iconHtml && state.icons[comp] !== iconHtml) {
+                            state.icons[comp] = iconHtml;
+                            changed = true;
+                        }
                     }
 
                     if (comp !== COMPONENT && state.orderMain.indexOf(comp) === -1) {
