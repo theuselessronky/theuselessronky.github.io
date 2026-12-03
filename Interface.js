@@ -1044,12 +1044,20 @@
 			100% { transform: translateY(-8px)  scale(1.03);  }
 		}
 
+		/* Тень фокуса — статичная, работает всегда */
 		.new-interface .card.focus,
 		.new-interface .card.selector.focus,
 		.new-interface .card-episode.focus,
 		.new-interface .card:hover {
-			animation: stylish-card-jump 0.45s ease-in-out both;
 			box-shadow: 0 10px 20px rgba(0, 0, 0, 0.5) !important;
+		}
+
+		/* Прыжок — только при включённой продвинутой анимации */
+		body.advanced--animation .new-interface .card.focus,
+		body.advanced--animation .new-interface .card.selector.focus,
+		body.advanced--animation .new-interface .card-episode.focus,
+		body.advanced--animation .new-interface .card:hover {
+			animation: stylish-card-jump 0.45s ease-in-out both;
 		}
 
 		/* Уважаем системное отключение анимаций в Лампе */
