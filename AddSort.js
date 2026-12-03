@@ -21,7 +21,7 @@
         'remote_configuration', 'more', 'add_plugin'
     ];
 
-    var KEY_OUT      = 'settings_additional_out';
+    var KEY_OUT      = 'settings_additional_hidden'; // список: разделы, убранные в «Дополнительно»
     var KEY_TITLES   = 'settings_additional_titles';
     var KEY_ORD_MAIN = 'settings_additional_order_main';
     var KEY_ORD_ADD  = 'settings_additional_order_add';
@@ -72,10 +72,10 @@
     function liveMainComponents() {
         var list = [];
         try {
-            $(Lampa.Settings.render()).find('.scroll__body .settings-folder[data-component]').each(function () {
+            $(Lampa.Settings.render()).find('.settings__content .scroll__body .settings-folder[data-component]').each(function () {
                 var $el = $(this);
-                // Берем только реально отображаемые (без class hide и display: none)
-                if ($el.hasClass('hide') || $el.is(':hidden')) return;
+                if ($el.attr('data-sa-external')) return; // скрыт автором раздела — игнорируем всегда
+                if (($el.hasClass('hide') || $el.is(':hidden')) && !$el.attr('data-sa-hide')) return;
 
                 var c = $el.attr('data-component');
                 if (c && list.indexOf(c) === -1) list.push(c);
@@ -84,14 +84,13 @@
         return list;
     }
 
+
     function containerItems() {
-        // В контейнер попадает всё, что в out и не защищено
+        // В контейнере всё незакреплённое, чего нет в белом списке главного меню
         var items = [];
-        state.out.forEach(function(comp) {
-            // Разрешаем даже если registered() пока false (Lampa могла еще не загрузить его)
-            if (!isProtected(comp)) {
-                items.push(comp);
-            }
+        liveMainComponents().forEach(function (comp) {
+            if (isProtected(comp) || state.out.indexOf(comp) !== -1) return;
+            if (items.indexOf(comp) === -1) items.push(comp);
         });
 
         items.sort(function (a, b) {
@@ -212,26 +211,22 @@
     }
 
     function mainList() {
-        var live = liveMainComponents();
+        // контейнер не участвует в пользовательском порядке — он всегда один и в самом конце
+        var live = liveMainComponents().filter(function (c) { return c !== COMPONENT; });
         var items = [];
 
         // Сохраненный порядок (только если есть в DOM)
         state.orderMain.forEach(function (c) {
             if (c !== COMPONENT && live.indexOf(c) !== -1 && items.indexOf(c) === -1) items.push(c);
         });
-        
-        // Защищенные разделы
-        PROTECTED.forEach(function (c) {
-            if (live.indexOf(c) !== -1 && items.indexOf(c) === -1) items.push(c);
-        });
-        
-        // Всё остальное из live (добиваем в конец)
+
+        // Всё остальное из DOM (добиваем в конец, включая спрятанные)
         live.forEach(function (c) {
             if (items.indexOf(c) === -1) items.push(c);
         });
 
         // Контейнер — в самый конец
-        if (live.indexOf(COMPONENT) !== -1) items.push(COMPONENT);
+        items.push(COMPONENT);
 
         return items;
     }
@@ -240,7 +235,7 @@
         if (!modal.body) return;
         injectStyle();
 
-        var list = mainList().filter(function (c) { return registered(c); });
+        var list = mainList();
         var body = modal.body.empty();
 
         if (!list.length) {
@@ -264,7 +259,7 @@
             row.append(up, down);
 
             var locked = isProtected(comp);
-            var visible = locked || state.out.indexOf(comp) === -1;
+            var visible = locked || state.out.indexOf(comp) !== -1;
             var check = $('<div class="selector settings-additional-sort__check' + (locked ? ' locked' : '') + '" data-comp="' + comp + '" data-ctrl="check">' + (visible ? SVG.on : SVG.off) + '</div>');
 
             if (!locked) {
@@ -315,7 +310,8 @@
                 body[0].scrollTop += 40; e.preventDefault(); return;
             }
             if (key === 'ArrowRight' || key === 'd' || key === 'D') {
-                moveFocus(1, body); e.preventDefault(); return;
+                if (!moveFocus(1, body)) { closeModal(); }
+                e.preventDefault(); return;
             }
             if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
                 if (!moveFocus(-1, body)) { closeModal(); }
@@ -360,12 +356,14 @@
 
     function toggleVisible(comp) {
         var i = state.out.indexOf(comp);
-        if (i === -1) {
-            state.out.push(comp);
+        if (i !== -1) {
+            // галочку сняли — раздел уезжает в «Дополнительно»
+            state.out.splice(i, 1);
             if (state.orderAdd.indexOf(comp) === -1) state.orderAdd.push(comp);
             Lampa.Noty.show('«' + (state.titles[comp] || comp) + '» перенесён в «' + TITLE + '»');
         } else {
-            state.out.splice(i, 1);
+            // галочку поставили — раздел возвращается в главное меню
+            state.out.push(comp);
             if (state.orderMain.indexOf(comp) === -1) state.orderMain.push(comp);
             Lampa.Noty.show('«' + (state.titles[comp] || comp) + '» возвращён в главное меню');
         }
@@ -376,13 +374,13 @@
     }
 
     function returnToMain(comp) {
-        var i = state.out.indexOf(comp);
-        if (i !== -1) {
-            state.out.splice(i, 1);
-            if (state.orderMain.indexOf(comp) === -1) state.orderMain.push(comp);
-            save();
-            Lampa.Noty.show('«' + (state.titles[comp] || comp) + '» возвращён в главное меню');
-        }
+        if (isProtected(comp) || state.out.indexOf(comp) !== -1) return;
+
+        state.out.push(comp);
+        if (state.orderMain.indexOf(comp) === -1) state.orderMain.push(comp);
+        save();
+
+        Lampa.Noty.show('«' + (state.titles[comp] || comp) + '» возвращён в главное меню');
         arrange();
         syncContainerParams();
         if (currentOpen === COMPONENT) {
@@ -480,13 +478,23 @@
                         changed = true;
                     }
 
-                    if (state.orderMain.indexOf(comp) === -1) {
+                    if (comp !== COMPONENT && state.orderMain.indexOf(comp) === -1) {
                         state.orderMain.push(comp);
                         changed = true;
                     }
 
                     if (!isProtected(comp)) {
-                        var hide = state.out.indexOf(comp) !== -1;
+                        // чужие скрытия не трогаем: раздел скрыт автором — он не фигурирует нигде
+                        if ($f.hasClass('hide') && !$f.attr('data-sa-hide')) {
+                            $f.attr('data-sa-external', 'true');
+                            return;
+                        }
+
+                        // по умолчанию раздел скрыт и живёт в «Дополнительно»;
+                        // в главном меню он только если попал в белый список (галочка)
+                        var hide = state.out.indexOf(comp) === -1;
+                        if (hide) $f.attr('data-sa-hide', 'true');
+                        else $f.removeAttr('data-sa-hide');
                         if ($f.hasClass('hide') !== hide) $f.toggleClass('hide', hide);
                     }
 
