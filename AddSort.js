@@ -29,7 +29,7 @@
     var observer = null;
     var arrangeTimer = null;
     var currentOpen = null;
-    var modal = { kind: null, body: null, focus: null, row: 0, col: 0 };
+    var modal = { kind: null, body: null, focus: null, row: 0, col: 0, open: false };
 
     var state = {
         out: load(KEY_OUT, []),
@@ -332,10 +332,9 @@
         // восстановление позиции: тот же раздел, та же колонка
         modal.row = 0;
         if (modal.focus && modal.focus.comp) {
-            var idx = body.find('.settings-additional-sort__row[data-comp="' + modal.focus.comp + '"]').index();
-            if (idx >= 0) modal.row = idx;
-            if (typeof modal.focus.col === 'number') modal.col = modal.focus.col;
+            list.forEach(function (c, j) { if (c === modal.focus.comp) modal.row = j; });
         }
+        if (modal.row >= list.length) modal.row = Math.max(0, list.length - 1);
         paintModal();
 
     function focusModal() {
@@ -377,8 +376,13 @@
 
         row.addClass('focus');
 
-        var sel = modal.col === 0 ? '.settings-additional-sort__up' : modal.col === 1 ? '.settings-additional-sort__down' : '.settings-additional-sort__check';
+        var sel = modal.col === 0 ? '.settings-additional-sort__up'
+                : modal.col === 1 ? '.settings-additional-sort__down'
+                : '.settings-additional-sort__check';
         row.find(sel).addClass('focus');
+
+        var comp = row.attr('data-comp');
+        if (comp) modal.focus = { comp: comp, col: modal.col };
 
         // затемнение стрелок на краях списка
         row.find('.settings-additional-sort__up').toggleClass('dim', modal.row === 0);
@@ -411,11 +415,10 @@
         paintModal();
     }
 
-    function modalActivate() {
+    function activate() {
         if (!modal.body) return;
 
-        var row = modal.body.find('.settings-additional-sort__row').eq(modal.row);
-        var comp = row.attr('data-comp');
+        var comp = modal.body.find('.settings-additional-sort__row').eq(modal.row).attr('data-comp');
         if (!comp) return;
 
         if (modal.col === 0) shiftItem(comp, -1);
@@ -429,12 +432,12 @@
 
         var code = e.keyCode;
 
-        if (code === 38 || code === 87) { modalNav(-1); swallowKey(e); return; }  // ↑ / W
-        if (code === 40 || code === 83) { modalNav(1); swallowKey(e); return; }   // ↓ / S
-        if (code === 37 || code === 65) { modalCol(-1); swallowKey(e); return; }  // ← / A
-        if (code === 39 || code === 68) { modalCol(1); swallowKey(e); return; }   // → / D
-        if (code === 13) { modalActivate(); swallowKey(e); return; }              // ОК / Enter
-        if (code === 27 || code === 461 || code === 10009) { closeModal(); swallowKey(e); return; } // Esc / назад с пульта
+        if (code === 38 || code === 87) { navRow(-1); return swallow(e); }
+        if (code === 40 || code === 83) { navRow(1); return swallow(e); }
+        if (code === 37 || code === 65) { navCol(-1); return swallow(e); }
+        if (code === 39 || code === 68) { navCol(1); return swallow(e); }
+        if (code === 13) { activate(); return swallow(e); }
+        if (code === 27 || code === 461 || code === 10009) { closeModal(); return swallow(e); }
     }
 
     function swallowKey(e) {
@@ -523,6 +526,7 @@
         modal.focus = null;
         modal.row = 0;
         modal.col = 0;
+        modal.open = true;
 
         var html = $('<div class="settings-additional-sort"></div>');
         Lampa.Modal.open({
@@ -537,11 +541,12 @@
     }
 
     function closeModal() {
+        if (!modal.open) return;
+        modal.open = false;
         modal.kind = null;
         modal.body = null;
         modal.focus = null;
-        $(document).off('.saModalKeys');
-        document.removeEventListener('keydown', modalKeyHandler, true);
+        document.removeEventListener('keydown', keyHandler, true);
         try { Lampa.Modal.close(); } catch (e) { }
         arrange();
         // Lampa может перерисовать список после закрытия — переставляем ещё раз с задержкой
