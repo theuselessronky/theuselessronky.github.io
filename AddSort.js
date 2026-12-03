@@ -1,12 +1,9 @@
 /**
  * «Дополнительно» — контейнер для разделов настроек Lampa
- *
- * В главном меню настроек остаются только закреплённые разделы (PROTECTED),
- * всё остальное автоматически складывается в раздел «Дополнительно».
- *
- * Управление: удержание ОК на пульте или удержание левой кнопки мыши
- *   — открывает окно сортировки («Главное меню» или «Дополнительно»):
- *   стрелки меняют порядок разделов, галочка — показывает/убирает раздел.
+ * 
+ * Управление: 
+ * - Удержание ОК / ЛКМ на разделе в главном меню -> открывает окно сортировки.
+ * - Удержание ОК / ЛКМ на пункте внутри «Дополнительно» -> возвращает раздел в главное меню.
  */
 
 (function () {
@@ -18,22 +15,10 @@
     var COMPONENT = 'settings_additional';
     var TITLE = 'Дополнительно';
 
-    // Разделы, которые всегда остаются в главном меню настроек.
-    // add_plugin существует только в ByLampa — если его нет, он просто пропустится.
     var PROTECTED = [
-        'account',              // Синхронизация
-        'interface',            // Интерфейс
-        'content_rows',         // Каналы
-        'player',               // Плеер
-        'parser',               // Парсер
-        'server',               // TorrServer
-        'tmdb',                 // TMDB
-        'plugins',              // Расширения
-        'parental_control',     // Родительский контроль
-        'data',                 // Кеш и данные
-        'remote_configuration', // Удалённая конфигурация
-        'more',                 // Остальное
-        'add_plugin'            // Плагины (только ByLampa)
+        'account', 'interface', 'content_rows', 'player', 'parser',
+        'server', 'tmdb', 'plugins', 'parental_control', 'data',
+        'remote_configuration', 'more', 'add_plugin'
     ];
 
     var KEY_OUT      = 'settings_additional_out';
@@ -83,8 +68,7 @@
         try { return !!Lampa.SettingsApi.getComponent(comp); } catch (e) { return false; }
     }
 
-    // Что лежит в контейнере: всё незакреплённое, что не вернули в главное меню
-    // актуальный список компонентов, реально присутствующих в DOM главного меню
+    // Берем только то, что реально отрисовано в главном меню (исключает скрытые/битые разделы)
     function liveMainComponents() {
         var list = [];
         try {
@@ -97,30 +81,24 @@
     }
 
     function containerItems() {
-        var live = liveMainComponents();
+        // В контейнер попадает всё, что в out и не защищено
         var items = [];
-        live.forEach(function (comp) {
-            if (isProtected(comp)) return;
-            if (state.out.indexOf(comp) === -1) return;
-            if (!registered(comp)) return;
-            if (items.indexOf(comp) === -1) items.push(comp);
+        state.out.forEach(function(comp) {
+            if (!isProtected(comp) && registered(comp)) {
+                items.push(comp);
+            }
         });
 
-        // применяем сохранённый порядок
         items.sort(function (a, b) {
-            var ia = state.orderAdd.indexOf(a);
-            var ib = state.orderAdd.indexOf(b);
-            if (ia === -1) ia = items.length;
-            if (ib === -1) ib = items.length;
+            var ia = state.orderAdd.indexOf(a); if (ia === -1) ia = items.length;
+            var ib = state.orderAdd.indexOf(b); if (ib === -1) ib = items.length;
             return ia - ib;
         });
 
-        // синхронизируем порядок: убираем устаревшие, дописываем новые
         if (state.orderAdd.join('|') !== items.join('|')) {
             state.orderAdd = items;
             save();
         }
-
         return items;
     }
 
@@ -139,8 +117,7 @@
 
     function ensureContainerFolder(body) {
         var existing = body.find('.settings-folder[data-component="' + COMPONENT + '"]').first();
-
-        if (existing.length) return; // позицию теперь задаёт arrange() по сохранённому порядку
+        if (existing.length) return;
 
         var el = $('<div class="settings-folder selector" data-component="' + COMPONENT + '"><span>' + TITLE + '</span></div>');
 
@@ -159,21 +136,15 @@
         if (!$el || !$el.length || $el.data('sa-long')) return;
         $el.data('sa-long', true);
 
-        // штатное долгое нажатие Lampa (~800 мс): ОК на пульте, тач и (в v3) мышь
         $el.on('hover:long', function () { doLong(kind); });
 
-        // страховка для мыши: удержание левой кнопки ~0.7 сек
         var timer = null;
         $el.on('mousedown', function (e) {
             if (e.which !== 1 || timer) return;
-            timer = setTimeout(function () {
-                timer = null;
-                doLong(kind);
-            }, 700);
+            timer = setTimeout(function () { timer = null; doLong(kind); }, 700);
         });
         $el.on('mouseup mouseleave mouseout', function () {
-            clearTimeout(timer);
-            timer = null;
+            clearTimeout(timer); timer = null;
         });
     }
 
@@ -210,9 +181,9 @@
 
         $('head').append(
             '<style>' +
-			'.settings-additional-sort{padding:1.2em 1.6em;max-height:70vh;overflow-y:auto;scrollbar-width:thin}' +
-			'.settings-additional-sort::-webkit-scrollbar{width:0.5em}' +
-			'.settings-additional-sort::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.2);border-radius:0.3em}' +
+            '.settings-additional-sort{padding:1.2em 1.6em;max-height:70vh;overflow-y:auto;scrollbar-width:thin}' +
+            '.settings-additional-sort::-webkit-scrollbar{width:0.5em}' +
+            '.settings-additional-sort::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.2);border-radius:0.3em}' +
             '.settings-additional-sort__row{display:flex;align-items:center;background-color:rgba(0,0,0,0.3);border-radius:0.5em;margin-bottom:0.7em;padding:0.9em 1.1em}' +
             '.settings-additional-sort__name{flex:1;display:flex;align-items:center;font-size:1.15em;overflow:hidden}' +
             '.settings-additional-sort__name svg{width:1.6em;height:1.6em;margin-right:0.8em;flex:none}' +
@@ -228,7 +199,6 @@
         );
     }
 
-    // иконка раздела — берём из живого пункта меню настроек
     function getIcon(comp) {
         try {
             var svg = $(Lampa.Settings.render()).find('.settings-folder[data-component="' + comp + '"] svg').first().clone();
@@ -237,7 +207,6 @@
         return $('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/></svg>');
     }
 
-    // порядок главного меню: закреплённые + контейнер + возвращённые из «Дополнительно»
     function mainList() {
         var live = liveMainComponents();
         var items = [];
@@ -249,9 +218,8 @@
             if (live.indexOf(c) !== -1 && items.indexOf(c) === -1) items.push(c);
         });
         if (live.indexOf(COMPONENT) !== -1 && items.indexOf(COMPONENT) === -1) items.push(COMPONENT);
-        state.out.forEach(function (c) {
-            if (live.indexOf(c) !== -1 && items.indexOf(c) === -1) items.push(c);
-        });
+        
+        // Добавляем скрытые разделы в конец списка для сортировки
         live.forEach(function (c) {
             if (items.indexOf(c) === -1) items.push(c);
         });
@@ -287,7 +255,7 @@
             row.append(up, down);
 
             var locked = isProtected(comp);
-            var visible = locked || state.out.indexOf(comp) === -1; // галочка = показывать в главном
+            var visible = locked || state.out.indexOf(comp) === -1;
             var check = $('<div class="selector settings-additional-sort__check' + (locked ? ' locked' : '') + '" data-comp="' + comp + '" data-ctrl="check">' + (visible ? SVG.on : SVG.off) + '</div>');
 
             if (!locked) {
@@ -302,11 +270,7 @@
             body.append(row);
         });
 
-        body.append('<div class="settings-additional-sort__hint">' +
-            'Галочка — раздел показывается в главном меню · стрелки — порядок · ' +
-            'снятая галочка переносит раздел в «' + TITLE + '»' +
-            '</div>');
-
+        body.append('<div class="settings-additional-sort__hint">Галочка — раздел в главном меню · стрелки — порядок</div>');
         attachScrollAndKeys(body);
         focusModal();
     }
@@ -314,19 +278,16 @@
     function focusModal() {
         try {
             var el = null;
-
             if (modal.focus) {
                 el = modal.body.find('.selector[data-comp="' + modal.focus.comp + '"][data-ctrl="' + modal.focus.ctrl + '"]')[0];
             }
             if (!el) el = modal.body.find('.selector')[0];
-
             Lampa.Controller.collectionFocus(el, modal.body);
         } catch (e) { }
     }
 
     function attachScrollAndKeys(body) {
         body.off('.saKeys');
-
         body.on('wheel.saKeys', function (e) {
             var delta = e.originalEvent && e.originalEvent.deltaY ? e.originalEvent.deltaY : 0;
             body[0].scrollTop += delta;
@@ -373,9 +334,8 @@
         }
         return true;
     }
-	
-    // перемещение раздела стрелками
-     function shiftItem(comp, dir) {
+    
+    function shiftItem(comp, dir) {
         var arr = state.orderMain;
         var i = arr.indexOf(comp);
         if (i === -1) { arr.push(comp); i = arr.length - 1; }
@@ -389,7 +349,6 @@
         renderModal();
     }
 
-    // инвертированная логика: галочка = показывать в главном
     function toggleVisible(comp) {
         var i = state.out.indexOf(comp);
         if (i === -1) {
@@ -407,7 +366,6 @@
         renderModal();
     }
 
-    // галочка в окне контейнера: вернуть раздел в главное меню
     function returnToMain(comp) {
         var i = state.out.indexOf(comp);
         if (i !== -1) {
@@ -422,14 +380,13 @@
             try { Lampa.Settings.update(); } catch (e) { }
         }
     }
-	
+    
     function openSortModal() {
         if (modal.kind) return;
         modal.kind = 'main';
         modal.focus = null;
 
         var html = $('<div class="settings-additional-sort"></div>');
-
         Lampa.Modal.open({
             title: 'Главное меню',
             html: html,
@@ -451,46 +408,16 @@
         if (currentOpen === COMPONENT) syncContainerParams();
     }
 
-    function moveOut(comp) {
-        if (isProtected(comp) || state.out.indexOf(comp) !== -1) return;
-
-        state.out.push(comp);
-        if (state.orderMain.indexOf(comp) === -1) state.orderMain.push(comp);
-        save();
-
-        // раздел сразу показываем в главном меню, если его DOM ещё жив
-        try {
-            $(Lampa.Settings.render()).find('.settings-folder[data-component="' + comp + '"]').removeClass('hide');
-        } catch (e) { }
-
-        syncContainerParams();
-        Lampa.Noty.show('«' + (state.titles[comp] || comp) + '» вернулся в основное меню');
-
-        if (currentOpen === COMPONENT) {
-            try { Lampa.Settings.update(); } catch (e) { }
-        }
-    }
-
     /* ---------- содержимое контейнера ---------- */
 
     function syncContainerParams() {
         if (!Lampa.SettingsApi) return;
-
         try { Lampa.SettingsApi.removeParams(COMPONENT); } catch (e) { }
 
         var items = containerItems();
 
-        if (!items.length) {
-            Lampa.SettingsApi.addParam({
-                component: COMPONENT,
-                param: { name: COMPONENT + '_empty', type: 'static' },
-                field: {
-                    name: 'Разделы не добавлены',
-                    description: 'Удерживайте ОК на пульте (или левую кнопку мыши) на разделе в главном меню, чтобы перенести его сюда'
-                }
-            });
-            return;
-        }
+        // Если разделов нет — не добавляем никаких заглушек
+        if (!items.length) return;
 
         items.forEach(function (comp) {
             Lampa.SettingsApi.addParam({
@@ -498,7 +425,7 @@
                 param: { name: COMPONENT + '_item_' + comp, type: 'button' },
                 field: {
                     name: state.titles[comp] || comp,
-                    description: 'Нажмите, чтобы открыть · удерживайте, чтобы вернуть в основное меню'
+                    description: 'Нажмите, чтобы открыть · удерживайте, чтобы вернуть'
                 },
                 onChange: function () {
                     try { Lampa.Settings.create(comp); }
@@ -508,28 +435,12 @@
                     var $el = $($item);
                     $el.attr('data-comp', comp);
                     bindLong($el, 'add');
-                    $el.on('hover:focus', function () {
-                        $('.settings-additional-item-focus').removeClass('settings-additional-item-focus');
-                        $el.addClass('settings-additional-item-focus');
-                    });
                 }
             });
         });
     }
 
     /* ---------- перестройка меню ---------- */
-
-    function refocus(body) {
-        try {
-            if (!body.is(':visible')) return;
-
-            var visible = body.find('.settings-folder[data-component]').filter(':visible');
-            if (!visible.length) return;
-            if (visible.filter('.focus').length) return;
-
-            Navigator.focus(visible.first()[0]);
-        } catch (e) { }
-    }
 
     var arranging = false;
 
@@ -545,10 +456,9 @@
 
             root.find('.scroll__body').each(function () {
                 var body = $(this);
-
                 var folders = body.find('.settings-folder[data-component]');
-                var isMain = folders.length > 0 || body.find('.settings-folder').length > 0;
-                if (!isMain) return; // это не главное меню, а открытый раздел
+                
+                if (!folders.length) return;
 
                 ensureContainerFolder(body);
 
@@ -563,22 +473,19 @@
                         changed = true;
                     }
 
-                    // новый раздел — добавляем в порядок главного меню
                     if (state.orderMain.indexOf(comp) === -1) {
                         state.orderMain.push(comp);
                         changed = true;
                     }
 
-                    // незакреплённые разделы прячем в контейнер
-                    if (!isProtected(comp) && registered(comp)) {
-                        var hide = state.out.indexOf(comp) === -1;
+                    if (!isProtected(comp)) {
+                        var hide = state.out.indexOf(comp) !== -1;
                         if ($f.hasClass('hide') !== hide) $f.toggleClass('hide', hide);
                     }
 
                     bindLong($f, 'main');
                 });
 
-                // применяем сохранённый порядок (только если реально надо)
                 var desired = mainList();
                 var current = [];
                 body.children('.settings-folder[data-component]').each(function () {
@@ -598,8 +505,6 @@
                     });
                     body.append(frag);
                 }
-
-                refocus(body);
             });
 
             if (changed) save();
@@ -621,18 +526,13 @@
 
             observer.observe(root[0], { childList: true, subtree: true });
             return true;
-        } catch (e) {
-            return false;
-        }
+        } catch (e) { return false; }
     }
 
     /* ---------- старт ---------- */
 
     function start() {
-        if (!Lampa.SettingsApi) {
-            Lampa.Noty.show('Плагин «Дополнительно»: Lampa.SettingsApi не найден в этой сборке');
-            return;
-        }
+        if (!Lampa.SettingsApi) return;
 
         registerContainer();
         syncContainerParams();
