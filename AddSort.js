@@ -164,6 +164,7 @@
             var iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>';
             $el = $('<div class="settings-folder selector" data-component="' + COMPONENT + '"><div class="settings-folder__icon">' + iconSvg + '</div><div class="settings-folder__name">' + TITLE + '</div></div>');
             body.append($el);
+            visibilityChanged = true;
         }
 
         if (!$el.data('sa-click')) {
@@ -689,6 +690,8 @@
                 if (!folders.length) return;
                 if (!isMainMenuBody(body)) return;
 
+                var visibilityChanged = false;
+
                 // Удаляем дубли одинаковых разделов (если сторонний плагин продублировался)
                 var seenComps = {};
                 folders.each(function () {
@@ -751,7 +754,10 @@
                         var hide = state.out.indexOf(comp) === -1;
                         if (hide) $f.attr('data-sa-hide', 'true');
                         else $f.removeAttr('data-sa-hide');
-                        if ($f.hasClass('hide') !== hide) $f.toggleClass('hide', hide);
+                        if ($f.hasClass('hide') !== hide) {
+                            $f.toggleClass('hide', hide);
+                            visibilityChanged = true;
+                        }
                     }
 
                     bindLong($f, 'main');
@@ -770,24 +776,26 @@
                     if (desired[k] !== current[k]) needReorder = true;
                 }
 
-                if (needReorder) {
+                if (needReorder || visibilityChanged) {
                     var focusComp = body.find('.settings-folder.focus').attr('data-component');
 
-                    // appendChild переносит существующий элемент в конец: после цикла
-                    // порядок детей тела = desired, без якорей и без реверса
-                    var frag = document.createDocumentFragment();
                     desired.forEach(function (comp) {
                         var el = body.find('.settings-folder[data-component="' + comp + '"]')[0];
-                        if (el) frag.appendChild(el);
+                        if (el && el.parentNode) el.parentNode.appendChild(el);
                     });
-                    body[0].appendChild(frag);
 
-                    if (focusComp) {
-                        var $nf = body.find('.settings-folder[data-component="' + focusComp + '"]');
-                        if ($nf.length) {
-                            try { Lampa.Controller.collectionFocus($nf[0], body); } catch (e) { }
+                    // Синхронизируем новый порядок и видимость пунктов с контроллером Lampa
+                    try {
+                        var ctrl = Lampa.Controller.enabled();
+                        if (ctrl && ctrl.name === 'settings') {
+                            Lampa.Controller.collectionSet(body);
+                            var $target = focusComp
+                                ? body.find('.settings-folder[data-component="' + focusComp + '"]:not(.hide)')
+                                : body.find('.settings-folder:not(.hide)').first();
+                            if (!$target.length) $target = body.find('.settings-folder:not(.hide)').first();
+                            if ($target.length) Lampa.Controller.collectionFocus($target[0], body);
                         }
-                    }
+                    } catch (e) { }
                 }
             });
 
