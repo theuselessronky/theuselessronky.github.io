@@ -169,23 +169,23 @@
         if (!$el.data('sa-click')) {
             $el.data('sa-click', true);
             var rawEl = $el[0];
+            var lastOpenTime = 0;
 
             var openContainer = function () {
                 if ($el.data('sa-long-fired')) {
                     $el.data('sa-long-fired', false);
                     return;
                 }
+                var now = Date.now();
+                if (now - lastOpenTime < 350) return;
+                lastOpenTime = now;
                 try { Lampa.Settings.create(COMPONENT); } catch (e) { }
             };
 
-            // Нативный перехват ЛКМ (срабатывает в обход блокировок контроллера Lampa)
             rawEl.addEventListener('mouseup', function (e) {
-                if (e.button === 0) {
-                    openContainer();
-                }
+                if (e.button === 0) openContainer();
             }, true);
 
-            // Штатный вход для Enter и кнопки ОК на пульте
             $el.on('hover:enter', openContainer);
         }
 
@@ -270,7 +270,6 @@
             '.settings-additional-sort__name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
             '.settings-additional-sort__up,.settings-additional-sort__down,.settings-additional-sort__check{width:2.6em;height:2.6em;flex:none;display:flex;align-items:center;justify-content:center;border-radius:0.4em;margin-left:0.8em}' +
             '.settings-additional-sort__up svg,.settings-additional-sort__down svg,.settings-additional-sort__check svg{width:1.7em;height:1.7em}' +
-            '.settings-additional-sort__up.focus,.settings-additional-sort__down.focus,.settings-additional-sort__check.focus{background-color:#ffffff;color:#000000}' +
             '.settings-additional-sort .dim{opacity:0.25}' +
             '.settings-additional-sort__check.locked{opacity:0.35;pointer-events:none}' +
             '.settings-additional-sort__hint{opacity:0.5;font-size:0.95em;margin-top:1em}' +
@@ -631,7 +630,7 @@
         }
 
         items.forEach(function (comp) {
-            if (!registered(comp) && state.known.indexOf(comp) === -1) return;
+            if (!registered(comp)) return;
 
             Lampa.SettingsApi.addParam({
                 component: COMPONENT,
@@ -640,9 +639,10 @@
                     name: state.titles[comp] || comp,
                     description: 'Нажмите, чтобы открыть · удерживайте, чтобы вернуть'
                 },
-                onChange: function ($item) {
-                    if ($item && $($item).data('sa-long-fired')) {
-                        $($item).data('sa-long-fired', false);
+                onChange: function () {
+                    var $el = $('.settings-param[data-comp="' + comp + '"]');
+                    if ($el.data('sa-long-fired')) {
+                        $el.data('sa-long-fired', false);
                         return;
                     }
                     try {
