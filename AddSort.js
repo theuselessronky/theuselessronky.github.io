@@ -150,8 +150,6 @@
                 name: TITLE,
                 icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>'
             });
-
-            try { Lampa.Settings.update(); } catch (e2) { }
         } catch (e) { }
     }
 
@@ -161,14 +159,29 @@
 
         var $el = $all.first();
 
-        // Если Lampa ещё не отрисовала папку сама — создаём с полной штатной разметкой
         if (!$el.length) {
             if (!registered(COMPONENT)) return;
             var iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>';
             $el = $('<div class="settings-folder selector" data-component="' + COMPONENT + '"><div class="settings-folder__icon">' + iconSvg + '</div><div class="settings-folder__name">' + TITLE + '</div></div>');
             body.append($el);
+        }
 
+        if (!$el.data('sa-click')) {
+            $el.data('sa-click', true);
+            $el.on('click', function (e) {
+                if ($(this).data('sa-long-fired')) {
+                    $(this).data('sa-long-fired', false);
+                    return;
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                Lampa.Settings.create(COMPONENT);
+            });
             $el.on('hover:enter', function () {
+                if ($(this).data('sa-long-fired')) {
+                    $(this).data('sa-long-fired', false);
+                    return;
+                }
                 Lampa.Settings.create(COMPONENT);
             });
         }
@@ -178,33 +191,39 @@
 
     /* ---------- долгое нажатие ---------- */
 
-    function bindLong($el, kind) {
+     function bindLong($el, kind) {
         if (!$el || !$el.length || $el.data('sa-long')) return;
         $el.data('sa-long', true);
 
-        $el.on('hover:long', function () { doLong(kind); });
+        $el.on('hover:long', function () {
+            $el.data('sa-long-fired', true);
+            doLong(kind, $el);
+        });
 
         var timer = null;
         $el.on('mousedown', function (e) {
             if (e.which !== 1 || timer) return;
-            timer = setTimeout(function () { timer = null; doLong(kind); }, 700);
+            $el.data('sa-long-fired', false);
+            timer = setTimeout(function () {
+                timer = null;
+                $el.data('sa-long-fired', true);
+                doLong(kind, $el);
+            }, 650);
         });
-        $el.on('mouseup mouseleave mouseout', function () {
-            clearTimeout(timer); timer = null;
+        $el.on('mouseup mouseleave', function () {
+            clearTimeout(timer);
+            timer = null;
         });
     }
 
-    function doLong(kind) {
+    function doLong(kind, $el) {
         if (modal.kind) return;
         if (kind === 'main') {
             openSortModal();
         } else {
-            var comp = $(document.activeElement).closest('[data-comp]').attr('data-comp');
+            var comp = $el ? ($el.attr('data-comp') || $el.closest('[data-comp]').attr('data-comp')) : null;
             if (!comp) {
-                try {
-                    var el = Lampa.Controller.enabled().controller().current();
-                    comp = $(el).closest('[data-comp]').attr('data-comp');
-                } catch (e) { }
+                comp = $('.settings-param.focus[data-comp]').attr('data-comp');
             }
             if (comp) returnToMain(comp);
         }
@@ -517,10 +536,11 @@
         save();
 
         Lampa.Noty.show('«' + (state.titles[comp] || comp) + '» возвращён в главное меню');
+        lastSyncKey = null;
         arrange();
         syncContainerParams();
         if (currentOpen === COMPONENT) {
-            try { Lampa.Settings.update(); } catch (e) { }
+            $('.settings-param[data-comp="' + comp + '"]').remove();
         }
     }
     
@@ -653,6 +673,21 @@
                 if (!folders.length) return;
                 if (!isMainMenuBody(body)) return;
 
+                // Удаляем дубли одинаковых разделов (если сторонний плагин продублировался)
+                var seenComps = {};
+                folders.each(function () {
+                    var $item = $(this);
+                    var c = $item.attr('data-component');
+                    if (c) {
+                        if (seenComps[c]) {
+                            $item.remove();
+                        } else {
+                            seenComps[c] = true;
+                        }
+                    }
+                });
+
+                folders = body.find('.settings-folder[data-component]');
                 folders.each(function () {
                     var $f = $(this);
                     var comp = $f.attr('data-component');
