@@ -586,19 +586,23 @@
         modal.body = null;
         modal.focus = null;
         document.removeEventListener('keydown', modalKeyHandler, true);
+
         try { Lampa.Modal.close(); } catch (e) { }
-        
-        // Принудительно обновляем список и фокус после закрытия
+
         arrange();
-        setTimeout(function() {
+        setTimeout(function () {
             arrange();
             try {
-                // Возвращаем фокус на тот элемент, который сейчас активен в DOM
-                var currentFocus = $('.settings-folder.focus, .settings-folder.selector.focus');
-                if (currentFocus.length) Navigator.focus(currentFocus[0]);
-            } catch (e) {}
-        }, 0);
-        
+                Lampa.Controller.toggle('settings');
+                var $body = mainMenuBody();
+                if ($body && $body.length) {
+                    var $target = $body.find('.settings-folder.focus:not(.hide)');
+                    if (!$target.length) $target = $body.find('.settings-folder:not(.hide)').first();
+                    if ($target.length) Lampa.Controller.collectionFocus($target[0], $body);
+                }
+            } catch (e) { }
+        }, 50);
+
         if (currentOpen === COMPONENT) syncContainerParams();
     }
 
