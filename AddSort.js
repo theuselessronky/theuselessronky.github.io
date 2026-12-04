@@ -150,20 +150,39 @@
                 name: TITLE,
                 icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>'
             });
+
+            try { Lampa.Settings.update(); } catch (e2) { }
         } catch (e) { }
     }
 
     function ensureContainerFolder(body) {
-        // Удаляем дубли, если Lampa успела отрисовать его несколько раз
+        // дубли — если Lampa успела отрисовать пункт несколько раз
         var $all = body.find('.settings-folder[data-component="' + COMPONENT + '"]');
-        if ($all.length > 1) {
-            $all.slice(1).remove();
-        }
-        
-        // Lampa создает элемент сама, нам нужно только навесить события
+        if ($all.length > 1) $all.slice(1).remove();
+
         var $el = $all.first();
-        if (!$el.length) return;
-        
+
+        // пункта нет — рисуем сами (только если компонент зарегистрирован)
+        if (!$el.length) {
+            if (!registered(COMPONENT)) return;
+            $el = $('<div class="settings-folder selector" data-component="' + COMPONENT + '"><span>' + TITLE + '</span></div>');
+            body.append($el);
+        }
+
+        // свой обработчик входа со страховкой от двойного срабатывания:
+        // если у пункта уже есть штатный обработчик Lampa — наш пропустится
+        if (!$el.data('sa-enter')) {
+            $el.data('sa-enter', true);
+            var lastEnter = 0;
+            $el.on('hover:enter click', function () {
+                var now = Date.now();
+                if (now - lastEnter < 400) return; // уже открыл второй обработчик
+                lastEnter = now;
+                try { Lampa.Settings.create(COMPONENT); }
+                catch (e) { Lampa.Noty.show('Не удалось открыть «' + TITLE + '»'); }
+            });
+        }
+
         bindLong($el, 'main');
     }
 
