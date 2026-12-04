@@ -31,6 +31,7 @@
     var KEY_INIT     = 'settings_additional_inited_v2'; // флаг первичной инициализации белого списка
 
     var currentOpen = null;
+    var bgObserver = null;
     var modal = { kind: null, body: null, focus: null, row: 0, col: 0, open: false };
 
     var state = {
@@ -76,11 +77,11 @@
 
     // Только отрисованые в главном меню (исключает скрытые/битые разделы)
     function isMainMenuBody($body) {
-        return $body.find('.settings-folder[data-component="account"],' +
-                          '.settings-folder[data-component="interface"],' +
-                          '.settings-folder[data-component="player"],' +
-                          '.settings-folder[data-component="more"],' +
-                          '.settings-folder[data-component="' + COMPONENT + '"]').length > 0;
+        var markers = ['account', 'interface', 'player', 'more', 'content_rows', 'server', COMPONENT];
+        for (var i = 0; i < markers.length; i++) {
+            if ($body.find('.settings-folder[data-component="' + markers[i] + '"]').length) return true;
+        }
+        return false;
     }
 
     function mainMenuBody() {
@@ -106,7 +107,7 @@
             if (!c) return;
 
             var isHiddenInDom = $el.hasClass('hide') || $el.css('display') === 'none';
-            var hiddenByUs = $el.attr('data-sa-hide') === 'true' || (state.known.indexOf(c) !== -1 && state.out.indexOf(c) === -1);
+            var hiddenByUs = $el.attr('data-sa-hide') === 'true';
 
             if (isHiddenInDom && !hiddenByUs) return;
 
@@ -323,11 +324,6 @@
                 check.on('click', function () { toggleVisible(comp); });
             }
             row.append(check);
-
-            row.find('.selector').on('hover:focus', function () {
-                modal.focus = { comp: comp, ctrl: $(this).attr('data-ctrl') };
-            });
-
             body.append(row);
         });
 
@@ -341,17 +337,6 @@
         }
         if (modal.row >= list.length) modal.row = Math.max(0, list.length - 1);
         paintModal();
-    }
-
-    function focusModal() {
-        try {
-            var el = null;
-            if (modal.focus) {
-                el = modal.body.find('.selector[data-comp="' + modal.focus.comp + '"][data-ctrl="' + modal.focus.ctrl + '"]')[0];
-            }
-            if (!el) el = modal.body.find('.selector')[0];
-            Lampa.Controller.collectionFocus(el, modal.body);
-        } catch (e) { }
     }
 
     /* ---- управление окном: ↑↓ — строки, ←→ — колонки, упор в край — выход ---- */
@@ -557,17 +542,33 @@
         modal.focus = null;
         document.removeEventListener('keydown', modalKeyHandler, true);
         try { Lampa.Modal.close(); } catch (e) { }
+        
+        // Принудительно обновляем список и фокус после закрытия
         arrange();
-        // Lampa может перерисовать список после закрытия — переставляем ещё раз с задержкой
-        setTimeout(arrange, 150);
-        setTimeout(arrange, 600);
+        setTimeout(function() {
+            arrange();
+            try {
+                // Возвращаем фокус на тот элемент, который сейчас активен в DOM
+                var currentFocus = $('.settings-folder.focus, .settings-folder.selector.focus');
+                if (currentFocus.length) Navigator.focus(currentFocus[0]);
+            } catch (e) {}
+        }, 0);
+        
         if (currentOpen === COMPONENT) syncContainerParams();
     }
 
     /* ---------- содержимое контейнера ---------- */
 
+    var lastSyncKey = null;
+
     function syncContainerParams() {
         if (!Lampa.SettingsApi) return;
+
+        // набор разделов не менялся — DOM не трогаем, ноль мигания
+        var nextKey = containerItems().join('|');
+        if (nextKey === lastSyncKey) return;
+        lastSyncKey = nextKey;
+
         try { Lampa.SettingsApi.removeParams(COMPONENT); } catch (e) { }
 
         var items = containerItems();
@@ -637,12 +638,15 @@
                     if (!comp) return;
 
                     var isHiddenInDom = $f.hasClass('hide') || $f.css('display') === 'none';
-                    var hiddenByUs = $f.attr('data-sa-hide') === 'true' || (state.known.indexOf(comp) !== -1 && state.out.indexOf(comp) === -1);
+                    // "скрыли мы" = стоит наш атрибут data-sa-hide ИЛИ раздел известен, но не в белом списке state.out
+                    var hiddenByUs = $f.attr('data-sa-hide') === 'true';
 
                     if (isHiddenInDom && !hiddenByUs) {
                         $f.attr('data-sa-external', 'true');
                         return;
                     }
+                    // снимаем метку внешнего скрытия, если мы теперь управляем разделом
+                    $f.removeAttr('data-sa-external');
 
                     if (state.known.indexOf(comp) === -1) {
                         state.known.push(comp);
@@ -695,10 +699,25 @@
                 }
 
                 if (needReorder) {
+                    // Сначала забираем ВСЕ нужные элементы (включая плагины) в нужном порядке
+                    var elements = [];
                     desired.forEach(function (comp) {
                         var el = body.find('.settings-folder[data-component="' + comp + '"]').first()[0];
-                        if (el && el.parentNode) el.parentNode.appendChild(el);
+                        if (el) elements.push(el);
                     });
+
+                    // Теперь вставляем их строго друг за другом через insertBefore, 
+                    // чтобы Lampa не могла переставить их обратно на "привязанное" место.
+                    if (elements.length) {
+                        var first = elements[0];
+                        var parent = first.parentNode;
+                        if (parent) {
+                            elements.forEach(function (el) {
+                                parent.insertBefore(el, first); // ставим перед первым
+                                first = el; // сдвигаем "якорь" на текущий
+                            });
+                        }
+                    }
                 }
             });
 
@@ -728,12 +747,47 @@
         registerContainer();
         syncContainerParams();
 
+        // сбрасываем возможный старый observer от предыдущего start()
+        if (bgObserver) {
+            bgObserver.disconnect();
+            bgObserver = null;
+        }
+
         Lampa.Settings.listener.follow('open', function (e) {
             currentOpen = e.name || null;
+
+            // наблюдатель живёт всегда: он нужен и при открытых настройках,
+            // чтобы ловить разделы, которые плагины вставляют лениво
+            startBackgroundArranger();
+
             requestAnimationFrame(arrange);
         });
 
-        requestAnimationFrame(arrange);
+        var bgRetry = null;
+
+        function startBackgroundArranger() {
+            if (bgObserver) return; // уже запущен
+            var root = Lampa.Settings.render();
+            if (!root || !root.length) {
+                if (bgRetry) clearTimeout(bgRetry);
+                bgRetry = setTimeout(startBackgroundArranger, 500);
+                return;
+            }
+            if (bgRetry) { clearTimeout(bgRetry); bgRetry = null; }
+
+            var bgTimer = null;
+            bgObserver = new MutationObserver(function () {
+                clearTimeout(bgTimer);
+                // 0 мс: arrange успевает переставить пункты до того, как браузер
+                // нарисует кадр, — пользователь промежуточного порядка не видит
+                bgTimer = setTimeout(arrange, 0);
+            });
+
+            bgObserver.observe(root[0], { childList: true, subtree: true });
+            requestAnimationFrame(arrange);
+        }
+
+        startBackgroundArranger();
     }
 
     if (window.appready) start();
