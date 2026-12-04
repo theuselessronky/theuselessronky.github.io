@@ -168,22 +168,25 @@
 
         if (!$el.data('sa-click')) {
             $el.data('sa-click', true);
-            $el.on('click', function (e) {
-                if ($(this).data('sa-long-fired')) {
-                    $(this).data('sa-long-fired', false);
+            var rawEl = $el[0];
+
+            var openContainer = function () {
+                if ($el.data('sa-long-fired')) {
+                    $el.data('sa-long-fired', false);
                     return;
                 }
-                e.preventDefault();
-                e.stopPropagation();
-                Lampa.Settings.create(COMPONENT);
-            });
-            $el.on('hover:enter', function () {
-                if ($(this).data('sa-long-fired')) {
-                    $(this).data('sa-long-fired', false);
-                    return;
+                try { Lampa.Settings.create(COMPONENT); } catch (e) { }
+            };
+
+            // Нативный перехват ЛКМ (срабатывает в обход блокировок контроллера Lampa)
+            rawEl.addEventListener('mouseup', function (e) {
+                if (e.button === 0) {
+                    openContainer();
                 }
-                Lampa.Settings.create(COMPONENT);
-            });
+            }, true);
+
+            // Штатный вход для Enter и кнопки ОК на пульте
+            $el.on('hover:enter', openContainer);
         }
 
         bindLong($el, 'main');
@@ -191,29 +194,39 @@
 
     /* ---------- долгое нажатие ---------- */
 
-     function bindLong($el, kind) {
+    function bindLong($el, kind) {
         if (!$el || !$el.length || $el.data('sa-long')) return;
         $el.data('sa-long', true);
 
+        var rawEl = $el[0];
+        var timer = null;
+
+        // Пульт (ОК) и клавиатура (Enter)
         $el.on('hover:long', function () {
             $el.data('sa-long-fired', true);
             doLong(kind, $el);
         });
 
-        var timer = null;
-        $el.on('mousedown', function (e) {
-            if (e.which !== 1 || timer) return;
+        // Мышь (удержание ЛКМ на фазе захвата)
+        rawEl.addEventListener('mousedown', function (e) {
+            if (e.button !== 0 || timer) return;
             $el.data('sa-long-fired', false);
             timer = setTimeout(function () {
                 timer = null;
                 $el.data('sa-long-fired', true);
                 doLong(kind, $el);
-            }, 650);
-        });
-        $el.on('mouseup mouseleave', function () {
-            clearTimeout(timer);
-            timer = null;
-        });
+            }, 600);
+        }, true);
+
+        var cancelTimer = function () {
+            if (timer) {
+                clearTimeout(timer);
+                timer = null;
+            }
+        };
+
+        rawEl.addEventListener('mouseup', cancelTimer, true);
+        rawEl.addEventListener('mouseleave', cancelTimer, true);
     }
 
     function doLong(kind, $el) {
@@ -627,7 +640,11 @@
                     name: state.titles[comp] || comp,
                     description: 'Нажмите, чтобы открыть · удерживайте, чтобы вернуть'
                 },
-                onChange: function () {
+                onChange: function ($item) {
+                    if ($item && $($item).data('sa-long-fired')) {
+                        $($item).data('sa-long-fired', false);
+                        return;
+                    }
                     try {
                         Lampa.Settings.create(comp, { back: COMPONENT });
                     } catch (e) { Lampa.Noty.show('Не удалось открыть раздел'); }
@@ -636,7 +653,6 @@
                     injectStyle();
                     var $el = $($item);
                     $el.attr('data-comp', comp);
-                    $el.addClass('settings-folder');
 
                     if (!$el.find('.settings-additional-sort__icon').length) {
                         var $wrap = $('<div class="settings-additional-param__body"></div>');
