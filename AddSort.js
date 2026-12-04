@@ -158,13 +158,14 @@
         if ($all.length > 1) $all.slice(1).remove();
 
         var $el = $all.first();
+        var created = false;
 
         if (!$el.length) {
-            if (!registered(COMPONENT)) return;
+            if (!registered(COMPONENT)) return false;
             var iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>';
             $el = $('<div class="settings-folder selector" data-component="' + COMPONENT + '"><div class="settings-folder__icon">' + iconSvg + '</div><div class="settings-folder__name">' + TITLE + '</div></div>');
             body.append($el);
-            visibilityChanged = true;
+            created = true;
         }
 
         if (!$el.data('sa-click')) {
@@ -191,6 +192,7 @@
         }
 
         bindLong($el, 'main');
+        return created;
     }
 
     /* ---------- долгое нажатие ---------- */
@@ -763,7 +765,7 @@
                     bindLong($f, 'main');
                 });
 
-                ensureContainerFolder(body);
+                if (ensureContainerFolder(body)) visibilityChanged = true;
 
                 var desired = mainList();
                 var current = [];
@@ -776,24 +778,22 @@
                     if (desired[k] !== current[k]) needReorder = true;
                 }
 
-                if (needReorder || visibilityChanged) {
-                    var focusComp = body.find('.settings-folder.focus').attr('data-component');
-
+                if (needReorder) {
                     desired.forEach(function (comp) {
                         var el = body.find('.settings-folder[data-component="' + comp + '"]')[0];
                         if (el && el.parentNode) el.parentNode.appendChild(el);
                     });
+                }
 
-                    // Синхронизируем новый порядок и видимость пунктов с контроллером Lampa
+                if (needReorder || visibilityChanged) {
                     try {
                         var ctrl = Lampa.Controller.enabled();
-                        if (ctrl && ctrl.name === 'settings') {
-                            Lampa.Controller.collectionSet(body);
-                            var $target = focusComp
-                                ? body.find('.settings-folder[data-component="' + focusComp + '"]:not(.hide)')
-                                : body.find('.settings-folder:not(.hide)').first();
-                            if (!$target.length) $target = body.find('.settings-folder:not(.hide)').first();
-                            if ($target.length) Lampa.Controller.collectionFocus($target[0], body);
+                        if (ctrl && ctrl.name === 'settings' && typeof Lampa.Controller.toggle === 'function') {
+                            var $focused = body.find('.settings-folder.focus:not(.hide)');
+                            if (!$focused.length) {
+                                var $first = body.find('.settings-folder:not(.hide)').first();
+                                if ($first.length) $first.addClass('focus');
+                            }
                         }
                     } catch (e) { }
                 }
