@@ -763,6 +763,25 @@
                     }
 
                     bindLong($f, 'main');
+
+                    // Страховка для раздела «Расширения» после посещения «Дополнительно»
+                    if (comp === 'plugins' && !$f.data('sa-plugins-fix')) {
+                        $f.data('sa-plugins-fix', true);
+                        $f.on('hover:enter click', function () {
+                            if ($f.data('sa-long-fired')) return;
+                            setTimeout(function () {
+                                if (currentOpen !== 'plugins') {
+                                    try {
+                                        if (window.Lampa && Lampa.Extensions && typeof Lampa.Extensions.show === 'function') {
+                                            Lampa.Extensions.show();
+                                        } else {
+                                            Lampa.Settings.create('plugins');
+                                        }
+                                    } catch (e) { }
+                                }
+                            }, 80);
+                        });
+                    }
                 });
 
                 if (ensureContainerFolder(body)) visibilityChanged = true;
@@ -844,11 +863,13 @@
         Lampa.Settings.listener.follow('open', function (e) {
             currentOpen = e.name || null;
 
-            // наблюдатель живёт всегда: он нужен и при открытых настройках,
-            // чтобы ловить разделы, которые плагины вставляют лениво
             startBackgroundArranger();
 
             requestAnimationFrame(arrange);
+        });
+
+        Lampa.Settings.listener.follow('close', function () {
+            currentOpen = null;
         });
 
         var bgRetry = null;
