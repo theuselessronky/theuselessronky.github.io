@@ -12,5 +12,5 @@ https://theuselessronky.github.io/AddSort.js
 ```
 <br><b>CDN</b> - плагин для онлайн просмотра, версия тестовая, делал ради эксперимента. На данный момент работают стабильно только Filmix и Anilibria. Условно стабильно - Lordfilm и Shikimori, поток идет напрямую, если отрубят - api не выдаст результат. Не работают - HDrezka, Animevost и Rutube</br>
 ```CDN
-https://theuselessronky.github.io/CDNtest.js
+https://theuselessronky.github.io/CDNTest.js
 ```
