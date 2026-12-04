@@ -156,32 +156,20 @@
     }
 
     function ensureContainerFolder(body) {
-        // дубли — если Lampa успела отрисовать пункт несколько раз
         var $all = body.find('.settings-folder[data-component="' + COMPONENT + '"]');
         if ($all.length > 1) $all.slice(1).remove();
 
         var $el = $all.first();
 
-        // пункта нет — рисуем сами (только если компонент зарегистрирован)
+        // Если Lampa ещё не отрисовала папку сама — создаём с полной штатной разметкой
         if (!$el.length) {
             if (!registered(COMPONENT)) return;
-            $el = $('<div class="settings-folder selector" data-component="' + COMPONENT + '"><span>' + TITLE + '</span></div>');
+            var iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>';
+            $el = $('<div class="settings-folder selector" data-component="' + COMPONENT + '"><div class="settings-folder__icon">' + iconSvg + '</div><div class="settings-folder__name">' + TITLE + '</div></div>');
             body.append($el);
-        }
 
-        // свой обработчик входа со страховкой от двойного срабатывания:
-        // если у пункта уже есть штатный обработчик Lampa — наш пропустится
-        if (!$el.data('sa-enter')) {
-            $el.data('sa-enter', true);
-            var lastEnter = 0;
-            $el.on('hover:enter click', function () {
-                var now = Date.now();
-                if (now - lastEnter < 400) return; // уже открыл второй обработчик
-                lastEnter = now;
-                try { Lampa.Settings.create(COMPONENT); }
-                catch (e) {
-                    Lampa.Noty.show('Не удалось открыть: ' + (e && e.message ? e.message : e));
-                }
+            $el.on('hover:enter', function () {
+                Lampa.Settings.create(COMPONENT);
             });
         }
 
@@ -515,6 +503,7 @@
             Lampa.Noty.show('«' + (state.titles[comp] || comp) + '» возвращён в главное меню');
         }
         save();
+        lastSyncKey = null;
         arrange();
         syncContainerParams();
         renderModal();
@@ -594,15 +583,14 @@
 
         var items = containerItems();
 
-        // Пустой компонент Lampa открыть не сможет — всегда держим заглушку
+        // Пустой компонент Lampa открыть не сможет — держим валидный заголовок-подсказку
         if (!items.length) {
             try {
                 Lampa.SettingsApi.addParam({
                     component: COMPONENT,
-                    param: { name: COMPONENT + '_empty', type: 'static' },
+                    param: { name: COMPONENT + '_empty', type: 'title' },
                     field: {
-                        name: 'Разделы не добавлены',
-                        description: 'Удерживайте ОК на разделе в главном меню, чтобы перенести его сюда'
+                        name: 'Нет скрытых разделов (удерживайте ОК в меню для настройки)'
                     }
                 });
             } catch (e) { }
@@ -754,6 +742,7 @@
 
             if (changed) {
                 save();
+                lastSyncKey = null;
                 syncContainerParams();
             }
         } finally {
