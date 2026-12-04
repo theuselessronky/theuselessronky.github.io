@@ -779,10 +779,19 @@
                 }
 
                 if (needReorder) {
-                    desired.forEach(function (comp) {
-                        var el = body.find('.settings-folder[data-component="' + comp + '"]')[0];
-                        if (el && el.parentNode) el.parentNode.appendChild(el);
-                    });
+                    // Отключаем наблюдатель на время нашей перестановки, чтобы не триггерить самих себя
+                    if (bgObserver) bgObserver.disconnect();
+                    try {
+                        desired.forEach(function (comp) {
+                            var el = body.find('.settings-folder[data-component="' + comp + '"]')[0];
+                            if (el && el.parentNode) el.parentNode.appendChild(el);
+                        });
+                    } finally {
+                        var r = Lampa.Settings.render();
+                        if (bgObserver && r && r.length) {
+                            bgObserver.observe(r[0], { childList: true, subtree: true });
+                        }
+                    }
                 }
 
                 if (needReorder || visibilityChanged) {
@@ -855,11 +864,31 @@
             if (bgRetry) { clearTimeout(bgRetry); bgRetry = null; }
 
             var bgTimer = null;
-            bgObserver = new MutationObserver(function () {
+            var reorderBurst = 0;
+            var lastBurstReset = 0;
+
+            bgObserver = new MutationObserver(function (mutations) {
+                // Игнорируем изменения внутри элементов (например, смену .focus при движении мыши)
+                var hasFolderChange = false;
+                for (var i = 0; i < mutations.length; i++) {
+                    if (mutations[i].addedNodes.length || mutations[i].removedNodes.length) {
+                        hasFolderChange = true;
+                        break;
+                    }
+                }
+                if (!hasFolderChange) return;
+
+                var now = Date.now();
+                if (now - lastBurstReset > 1500) {
+                    reorderBurst = 0;
+                    lastBurstReset = now;
+                }
+                reorderBurst++;
+                // Защита от бесконечного пинг-понга со сторонними плагинами (Интерфейс мод и т.п.)
+                if (reorderBurst > 6) return;
+
                 clearTimeout(bgTimer);
-                // 0 мс: arrange успевает переставить пункты до того, как браузер
-                // нарисует кадр, — пользователь промежуточного порядка не видит
-                bgTimer = setTimeout(arrange, 0);
+                bgTimer = setTimeout(arrange, 60);
             });
 
             bgObserver.observe(root[0], { childList: true, subtree: true });
