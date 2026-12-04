@@ -1,3 +1,5 @@
+/* Плагин для настроек шапки Lampa. Добавлена кастомизация всех элементов шапки */
+
 (function() {
 	'use strict';
 	if (window.plugin_head_filter_plus_ready) return;
