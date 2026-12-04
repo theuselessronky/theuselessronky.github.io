@@ -22,13 +22,13 @@
         'remote_configuration', 'more', 'add_plugin'
     ];
 
-    var KEY_OUT      = 'settings_additional_hidden_v2'; // белый список: разделы, показываемые в главном меню
-    var KEY_TITLES   = 'settings_additional_titles_v2';
-    var KEY_ICONS    = 'settings_additional_icons_v2';  // кэш иконок из scroll__body
-    var KEY_ORD_MAIN = 'settings_additional_order_main_v2';
-    var KEY_ORD_ADD  = 'settings_additional_order_add_v2';
-    var KEY_KNOWN    = 'settings_additional_known_v2';  // все известные валидные разделы
-    var KEY_INIT     = 'settings_additional_inited_v2'; // флаг первичной инициализации белого списка
+    var KEY_OUT      = 'settings_additional_hidden_v3';
+    var KEY_TITLES   = 'settings_additional_titles_v3';
+    var KEY_ICONS    = 'settings_additional_icons_v3';
+    var KEY_ORD_MAIN = 'settings_additional_order_main_v3';
+    var KEY_ORD_ADD  = 'settings_additional_order_add_v3';
+    var KEY_KNOWN    = 'settings_additional_known_v3';
+    var KEY_INIT     = 'settings_additional_inited_v3';
 
     var currentOpen = null;
     var bgObserver = null;
@@ -699,23 +699,21 @@
                 }
 
                 if (needReorder) {
-                    // Сначала забираем ВСЕ нужные элементы (включая плагины) в нужном порядке
-                    var elements = [];
-                    desired.forEach(function (comp) {
-                        var el = body.find('.settings-folder[data-component="' + comp + '"]').first()[0];
-                        if (el) elements.push(el);
-                    });
+                    var focusComp = body.find('.settings-folder.focus').attr('data-component');
 
-                    // Теперь вставляем их строго друг за другом через insertBefore, 
-                    // чтобы Lampa не могла переставить их обратно на "привязанное" место.
-                    if (elements.length) {
-                        var first = elements[0];
-                        var parent = first.parentNode;
-                        if (parent) {
-                            elements.forEach(function (el) {
-                                parent.insertBefore(el, first); // ставим перед первым
-                                first = el; // сдвигаем "якорь" на текущий
-                            });
+                    // appendChild переносит существующий элемент в конец: после цикла
+                    // порядок детей тела = desired, без якорей и без реверса
+                    var frag = document.createDocumentFragment();
+                    desired.forEach(function (comp) {
+                        var el = body.find('.settings-folder[data-component="' + comp + '"]')[0];
+                        if (el) frag.appendChild(el);
+                    });
+                    body[0].appendChild(frag);
+
+                    if (focusComp) {
+                        var $nf = body.find('.settings-folder[data-component="' + focusComp + '"]');
+                        if ($nf.length) {
+                            try { Lampa.Controller.collectionFocus($nf[0], body); } catch (e) { }
                         }
                     }
                 }
