@@ -80,6 +80,17 @@
             });
         }
 
+        // Класс страницы «Избранное» — у папок там своя анимация фокуса
+        const syncFolderPage = function (e) {
+            if (e && e.type !== 'start' && e.type !== 'ready') return;
+            const fromEvent = e && e.object && e.object.component;
+            const act = Lampa.Activity.active && Lampa.Activity.active();
+            const comp = String(fromEvent || (act && act.component) || '').toLowerCase();
+            document.body.classList.toggle('stylish-folders-page',
+                comp === 'bookmarks' || comp === 'favorite');
+        };
+        Lampa.Listener.follow('activity', syncFolderPage);
+
         // На Android при холодном старте ждём отрисовки стартовых рядов и бесшовно обновляем Главную
         const isAndroidBoot = Lampa.Platform && typeof Lampa.Platform.is === 'function' && Lampa.Platform.is('android');
         if (isAndroidBoot && !window.__stylish_menu_rebooted) {
@@ -209,35 +220,25 @@
 	}	
 
 	function applyFolderBackdrops(item, data) {
-		const card = item && typeof item.render === 'function' ? item.render(true) : null;
+		if (!item || typeof item.render !== 'function') return;
+		const card = item.render(true);
 		if (!card || !card.classList.contains('bookmarks-folder')) return;
 		const imgs = card.querySelectorAll('.bookmarks-folder__body .card__img');
 		if (!imgs.length) return;
 
 		let list = null;
-		const sources = [data, card.data, card.card_data, item.data, item.card_data,
-			el_card_data(card)];
-		for (let s = 0; s < sources.length; s++) {
-			const src = sources[s];
-			if (!src) continue;
-			if (Array.isArray(src) && src.length) { list = src; break; }
-			if (Array.isArray(src.items) && src.items.length) { list = src.items; break; }
-			if (Array.isArray(src.results) && src.results.length) { list = src.results; break; }
+		const src = data || card.data || card.card_data || item.data || item.card_data || el_card_data(card);
+		if (src) {
+			if (Array.isArray(src) && src.length) list = src;
+			else if (Array.isArray(src.items) && src.items.length) list = src.items;
+			else if (Array.isArray(src.results) && src.results.length) list = src.results;
 		}
-		if (!list) {
-			console.log('[stylish] папка без списка элементов:', data, card.card_data);
-			return;
-		}
-		imgs.forEach(function (img, i) {
+		if (!list) return;
+		for (let i = 0; i < imgs.length && i < list.length; i++) {
 			const it = list[i];
-			const src = it && (it.backdrop_path || it.still_path);
-			if (src) img.src = Lampa.Api.img(src, 'w300');
-		});
-	}
-
-	function el_card_data(card) {
-		const el = typeof card.render === 'function' ? card.render(true) : null;
-		return el && el.card_data;
+			const s = it && (it.backdrop_path || it.still_path);
+			if (s) imgs[i].src = Lampa.Api.img(s, 'w300');
+		}
 	}
 
     /* ================= СОСТОЯНИЕ ================= */
@@ -330,7 +331,7 @@
                         : '';
                     if (nativeBg) this.setBackground(nativeBg);
                 } else {
-                    this.updateBackground(data, Boolean(force));
+                    this.updateBackground(data, !!force);
                     if (isNewItem || force) {
                         this.stopSlideshow();
                         this.startSlideshow(data);
@@ -356,9 +357,17 @@
             setBackground(path) {
                 if (!path || this.backgroundLast === path) return;
                 this.backgroundLast = path;
-                if (Lampa.Background && typeof Lampa.Background.change === 'function') {
-                    Lampa.Background.change(path);
-                }
+                const preload = new Image();
+                preload.onload = () => {
+                    if (this.backgroundLast !== path) return;
+                    if (Lampa.Background && typeof Lampa.Background.change === 'function') Lampa.Background.change(path);
+                };
+                preload.onerror = () => {
+                    if (this.backgroundLast === path && Lampa.Background && typeof Lampa.Background.change === 'function') {
+                        Lampa.Background.change(path);
+                    }
+                };
+                preload.src = path;
             },
 
              startSlideshow(data) {
@@ -403,10 +412,16 @@
                         const backdrops = (images && images.backdrops) ? images.backdrops : [];
                         const current = data.backdrop_path ? '/' + data.backdrop_path.replace(/^\//, '') : null;
 
-                        const list = backdrops
-                            .filter((img) => img && img.file_path)
-                            .map((img) => img.file_path)
-                            .filter((p, i, arr) => arr.indexOf(p) === i && p !== current);
+                        const list = [];
+                        const seen = {};
+                        for (let i = 0; i < backdrops.length; i++) {
+                            const img = backdrops[i];
+                            if (!img || !img.file_path) continue;
+                            const p = img.file_path;
+                            if (p === current || seen[p]) continue;
+                            seen[p] = 1;
+                            list.push(p);
+                        }
 
                         const cacheKeys = Object.keys(this.slideshowCache);
                         if (cacheKeys.length >= 40) delete this.slideshowCache[cacheKeys[0]];
@@ -417,7 +432,6 @@
             },
 
             stopSlideshow() {
-				this.slideshowNetwork.clear();
                 clearTimeout(this.slideshowStartTimer);
                 this.slideshowStartTimer = null;
                 if (this.slideshowTimer) {
@@ -454,13 +468,14 @@
 
     /* ================= КАРТОЧКИ ================= */
 
+		let __focusLineEl = null;
 		function setFocusLine(el) {
 			if (!el || !el.closest) return;
 			const line = el.closest('.items-line');
-			if (!line) return;
-			const prev = document.querySelector('.new-interface .__focus-line');
-			if (prev && prev !== line) prev.classList.remove('__focus-line');
+			if (!line || line === __focusLineEl) return;
+			if (__focusLineEl && __focusLineEl.parentNode) __focusLineEl.classList.remove('__focus-line');
 			line.classList.add('__focus-line');
+			__focusLineEl = line;
 		}
 
 		function applyEpisodeClass(card) {
@@ -477,8 +492,7 @@
 			if (el.classList.contains('bookmarks-folder')) {
 				el.classList.remove('episode-card');
 				el.classList.add('card--wide');
-				const data = card.data || el.card_data || null;
-				applyFolderBackdrops(card, data);
+				applyFolderBackdrops(card, card.data || el.card_data || null);
 				return;
 			}
 
@@ -501,9 +515,9 @@
 		if (!element.isConnected) {
 			clearTimeout(card.__newInterfaceLabelTimer);
 			card.__newInterfaceLabelTries = (card.__newInterfaceLabelTries || 0) + 1;
-		if (card.__newInterfaceLabelTries > 40) return; // ~2 сек
+			if (card.__newInterfaceLabelTries > 40) return;
 			card.__newInterfaceLabelTimer = setTimeout(() => updateCardTitle(card), 50);
-		return;
+			return;
 		}
 		card.__newInterfaceLabelTries = 0;
 
@@ -660,20 +674,21 @@
         let syncTimer = null;
         let toggleTimer = null;
 
-         const syncDomTitles = () => {
+        const syncDomTitles = () => {
             const lineEl = typeof line.render === 'function' ? line.render(true) : null;
             if (!lineEl || !lineEl.querySelectorAll) return;
-            const cards = lineEl.querySelectorAll('.card, .card-episode');
-            cards.forEach((el) => {
-				if (el.classList.contains('bookmarks-folder')) return;
-				if (el.classList.contains('card-episode')) return;
-				if (el.classList.contains('register') || el.classList.contains('register-line')) return;
-				if (!el.classList.contains('card--wide')) return;
-				const viewEl = el.querySelector('.card__view');
-                const data = el.card_data || (viewEl && viewEl.card_data);
+            const cards = lineEl.querySelectorAll('.card.card--wide');
+            for (let i = 0; i < cards.length; i++) {
+                const el = cards[i];
+                if (el.classList.contains('bookmarks-folder') ||
+                    el.classList.contains('card-episode') ||
+                    el.classList.contains('register') ||
+                    el.classList.contains('register-line')) continue;
+                const data = el.card_data || (el.querySelector('.card__view') && el.querySelector('.card__view').card_data);
+                if (!data) continue;
                 const rawTitle = data.title || data.name || data.original_title || data.original_name || data.heading || data.label;
                 const text = rawTitle ? String(rawTitle).trim() : '';
-                if (!text) return;
+                if (!text) continue;
                 let label = el.querySelector('.new-interface-card-title');
                 if (!label) {
                     label = document.createElement('div');
@@ -681,7 +696,7 @@
                     el.appendChild(label);
                 }
                 if (label.textContent !== text) label.textContent = text;
-            });
+            }
         };
 
         line.use({
@@ -696,7 +711,10 @@
                 toggleTimer = setTimeout(() => {
                     const domData = getFocusedCardData(line);
                     if (domData) state.update(domData);
-                    syncDomTitles();
+                    if (line.__newInterfaceDirty) {
+                        line.__newInterfaceDirty = false;
+                        syncDomTitles();
+                    }
                 }, 40);
             },
             onDestroy() {
@@ -725,24 +743,21 @@
         const lineEl = typeof line.render === 'function' ? line.render(true) : null;
         if (lineEl && typeof MutationObserver !== 'undefined') {
             line.__newInterfaceObserver = new MutationObserver((mutations) => {
-                let hasCard = false;
                 for (let i = 0; i < mutations.length; i++) {
                     const added = mutations[i].addedNodes;
-                    if (!added) continue;
+                    if (!added || !added.length) continue;
                     for (let j = 0; j < added.length; j++) {
                         const n = added[j];
                         if (n && n.nodeType === 1 && !n.classList.contains('new-interface-card-title')) {
                             if (n.classList.contains('card') || n.classList.contains('card-episode') || (n.querySelector && n.querySelector('.card, .card-episode'))) {
-                                hasCard = true;
-                                break;
+                                line.__newInterfaceDirty = true;
+                                clearTimeout(moTimer);
+                                moTimer = setTimeout(syncDomTitles, 150);
+                                return;
                             }
                         }
                     }
-                    if (hasCard) break;
                 }
-                if (!hasCard) return;
-                clearTimeout(moTimer);
-                moTimer = setTimeout(syncDomTitles, 150);
             });
             line.__newInterfaceObserver.observe(lineEl, { childList: true, subtree: true });
         }
@@ -755,9 +770,12 @@
     function wrap(target, method, handler) {
         if (!target) return;
         const original = typeof target[method] === 'function' ? target[method] : null;
-        target[method] = function (...args) {
+        if (original && original.__wrapped) return;
+        const wrapped = function (...args) {
             return handler.call(this, original, args);
         };
+        wrapped.__wrapped = true;
+        target[method] = wrapped;
     }
 
     /* ================= НАСТРОЙКИ ================= */
@@ -1199,23 +1217,6 @@
 		.new-interface .card.bookmarks-folder .card__img:nth-child(n+4) {
 			display: none;
 		}
-		/* Свечение папки в фокусе — чёрная тьма вокруг bookmarks-folder__body */
-		.new-interface .card.bookmarks-folder .card__view {
-			z-index: 1;
-			overflow: visible;
-		}
-		.new-interface .card.bookmarks-folder .bookmarks-folder__body {
-			border-radius: 12px;
-			overflow: hidden;
-			transition: box-shadow 0.25s ease;
-		}
-		.new-interface .card.bookmarks-folder.focus .bookmarks-folder__body,
-		.new-interface .card.bookmarks-folder:hover .bookmarks-folder__body {
-			box-shadow:
-				0 0 0 1px rgba(0, 0, 0, 0.8),
-				0 0 1.4em 0.3em rgba(0, 0, 0, 0.65),
-				0 0 2.6em 1em rgba(0, 0, 0, 0.4);
-		}
 
 		/* Карточка в фокусе — выше соседей внутри строки */
 		.new-interface .items-line .card.focus,
@@ -1248,11 +1249,15 @@
 			box-shadow: 0 10px 20px rgba(0, 0, 0, 0.5) !important;
 		}
 
-		/* Прыжок — только при включённой продвинутой анимации */
-		body.advanced--animation .new-interface .card.focus,
-		body.advanced--animation .new-interface .card.selector.focus,
+		/* Прыжок — только при включённой продвинутой анимации, папки — отдельно */
+		body.advanced--animation .new-interface .card:not(.bookmarks-folder).focus,
+		body.advanced--animation .new-interface .card:not(.bookmarks-folder).selector.focus,
 		body.advanced--animation .new-interface .card-episode.focus,
-		body.advanced--animation .new-interface .card:hover {
+		body.advanced--animation .new-interface .card:not(.bookmarks-folder):hover {
+			animation: stylish-card-jump 0.45s ease-in-out both;
+		}
+		body.advanced--animation:not(.stylish-folders-page) .new-interface .card.bookmarks-folder.focus,
+		body.advanced--animation:not(.stylish-folders-page) .new-interface .card.bookmarks-folder:hover {
 			animation: stylish-card-jump 0.45s ease-in-out both;
 		}
 
@@ -1264,20 +1269,133 @@
 			transform: none !important;
 		}
 
-		@keyframes stylish-title-lag {
-			0%   { transform: translateY(0);   }
-			35%  { transform: translateY(5px); }
-			60%  { transform: translateY(2px); }
-			80%  { transform: translateY(0);   }
-			100% { transform: translateY(0);   }
+		/* Папка в фокусе (Избранное): корешок сзади, шторка с надписью спереди */
+		body.stylish-folders-page .new-interface .card.bookmarks-folder .card__view {
+			overflow: visible;
+			z-index: 1;
 		}
-		body.advanced--animation .new-interface .card--wide.focus .new-interface-card-title,
-		body.advanced--animation .new-interface .card--wide:hover .new-interface-card-title {
-			animation: stylish-title-lag 0.45s ease-in-out both;
+		body.stylish-folders-page .new-interface .card.bookmarks-folder .bookmarks-folder__body {
+			border-radius: 12px;
+			overflow: hidden;
 		}
-		body.no--animation .new-interface .card--wide .new-interface-card-title {
-			animation: none !important;
-			transform: none !important;
+		/* Корешок — тёмный слой позади тела, с запасом высоты вниз (отскок не оголяет фон) */
+		body.stylish-folders-page .new-interface .card.bookmarks-folder .card__view::before {
+			content: '';
+			position: absolute;
+			top: 0;
+			left: 0.3em;
+			right: 0.3em;
+			height: 3em;
+			background: #1b1b1f;
+			border-radius: 10px 10px 0 0;
+			z-index: 0;
+			transform: translateY(0);
+			transition: transform 0.45s cubic-bezier(0.34, 1.35, 0.64, 1);
+			will-change: transform;
+		}
+		/* Название и число съезжают вверх — на выехавший корешок */
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__title,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .bookmarks-folder__title,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__num,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .bookmarks-folder__num {
+			position: absolute;
+			top: -2.4em;
+			transform: translateY(0);
+			z-index: 8;
+		}
+
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__title,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .bookmarks-folder__title {
+			left: 0.55em;
+			right: auto;
+		}
+
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__num,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .bookmarks-folder__num {
+			right: 0.55em;
+			left: auto;
+		}
+		/* Шторка — передний слой, выезжает вместе с надписью КОЛЛЕКЦИЯ */
+		body.stylish-folders-page .new-interface .card.bookmarks-folder .bookmarks-folder__body::after {
+			content: 'КОЛЛЕКЦИЯ';
+			position: absolute;
+			top: calc(50% - 0.95em);
+			left: 0;
+			right: 0;
+			bottom: 0;
+			background: #242428;
+			border-radius: 0 0 12px 12px;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			color: rgba(255, 255, 255, 0.75);
+			font-size: 0.9em;
+			font-weight: 600;
+			letter-spacing: 0.25em;
+			text-indent: 0.25em;
+			transform: translateY(102%);
+			transition: transform 0.45s cubic-bezier(0.34, 1.15, 0.64, 1);
+			will-change: transform;
+			z-index: 7;
+			visibility: hidden;
+		}
+		/* Плашки-контейнеры под названием и числом гаснут с затуханием, сам текст остаются видимыми */
+		body.stylish-folders-page .new-interface .card.bookmarks-folder .bookmarks-folder__title,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder .bookmarks-folder__num {
+			position: relative;
+			top: 0;
+			background: transparent !important;
+			box-shadow: none !important;
+			border: none !important;
+			transform: translateY(0);
+			transition: top 0.45s cubic-bezier(0.34, 1.35, 0.64, 1), background-color 0.35s ease, box-shadow 0.35s ease;
+		}
+		/* Псевдоэлементы-подложки под текстом, которые исчезают в фокусе */
+		body.stylish-folders-page .new-interface .card.bookmarks-folder .bookmarks-folder__title::before,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder .bookmarks-folder__num::before {
+			content: '';
+			position: absolute;
+			inset: -0.15em -0.35em;
+			background: rgba(0, 0, 0, 0.35);
+			border-radius: 0.35em;
+			z-index: -1;
+			transition: opacity 0.35s ease;
+		}
+		/* Корешок выезжает над папкой, оставаясь подцепленным за её край */
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .card__view::before,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .card__view::before {
+			transform: translateY(calc(-100% + 0.6em));
+		}
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__body::after,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .bookmarks-folder__body::after {
+			transform: translateY(0);
+			visibility: visible;
+		}
+		/* Подложки под названием и числом исчезают, текст остаётся */
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__title::before,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .bookmarks-folder__title::before,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__num::before,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .bookmarks-folder__num::before {
+			opacity: 0;
+		}
+		/* Рамка Лампы на папках в фокусе скрыта */
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .card__view {
+			box-shadow: none !important;
+			outline: none !important;
+			border: none !important;
+		}
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus::after,
+		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .card__view::after {
+			content: none !important;
+		}
+		body.no--animation .new-interface .card.bookmarks-folder .card__view::before,
+		body.no--animation .new-interface .card.bookmarks-folder .bookmarks-folder__body::after,
+		body.no--animation .new-interface .card.bookmarks-folder .bookmarks-folder__title,
+		body.no--animation .new-interface .card.bookmarks-folder .bookmarks-folder__num,
+		body.no--animation .new-interface .card.bookmarks-folder .bookmarks-folder__title::before,
+		body.no--animation .new-interface .card.bookmarks-folder .bookmarks-folder__num::before {
+			transition: none !important;
 		}
 
 		/* Строка с фокусом: выше соседних строк + расцепление только у неё */
@@ -1418,7 +1536,6 @@
             }
             clearTimeout(this.timer);
             this.timer = setTimeout(() => {
-                this.network.clear();
                 this.network.timeout(5000);
                 this.network.silent(url, (movie) => {
                     const loadedKeys = Object.keys(this.loaded);
