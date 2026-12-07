@@ -59,6 +59,7 @@
             if (!this.__newInterfaceEnabled || !item) return;
 
             attachLineHandlers(this, item);
+            applyFolderBackdrops(item, element);
         });
 		
         wrap(mainMap.Items, 'onDestroy', function (original, args) {
@@ -206,6 +207,38 @@
 		if (comp === 'bookmarks' || comp === 'favorite') return;
 		Lampa.Utils.extendItemsParams(element.results, { style: { name: 'wide' } });
 	}	
+
+	function applyFolderBackdrops(item, data) {
+		const card = item && typeof item.render === 'function' ? item.render(true) : null;
+		if (!card || !card.classList.contains('bookmarks-folder')) return;
+		const imgs = card.querySelectorAll('.bookmarks-folder__body .card__img');
+		if (!imgs.length) return;
+
+		let list = null;
+		const sources = [data, card.data, card.card_data, item.data, item.card_data,
+			el_card_data(card)];
+		for (let s = 0; s < sources.length; s++) {
+			const src = sources[s];
+			if (!src) continue;
+			if (Array.isArray(src) && src.length) { list = src; break; }
+			if (Array.isArray(src.items) && src.items.length) { list = src.items; break; }
+			if (Array.isArray(src.results) && src.results.length) { list = src.results; break; }
+		}
+		if (!list) {
+			console.log('[stylish] папка без списка элементов:', data, card.card_data);
+			return;
+		}
+		imgs.forEach(function (img, i) {
+			const it = list[i];
+			const src = it && (it.backdrop_path || it.still_path);
+			if (src) img.src = Lampa.Api.img(src, 'w300');
+		});
+	}
+
+	function el_card_data(card) {
+		const el = typeof card.render === 'function' ? card.render(true) : null;
+		return el && el.card_data;
+	}
 
     /* ================= СОСТОЯНИЕ ================= */
 
@@ -444,6 +477,8 @@
 			if (el.classList.contains('bookmarks-folder')) {
 				el.classList.remove('episode-card');
 				el.classList.add('card--wide');
+				const data = card.data || el.card_data || null;
+				applyFolderBackdrops(card, data);
 				return;
 			}
 
@@ -1110,10 +1145,11 @@
 		.new-interface .card.bookmarks-folder .bookmarks-folder__title {
 			background: rgba(0, 0, 0, 0.65);
 			border-radius: 0.6em;
-			padding: 0.3em 0.7em;
+			padding: 0.45em 0.7em;
 			color: #fff;
 			font-size: 1.05em;
 			font-weight: 500;
+			line-height: 1.2;
 			min-width: 0;
 			overflow: hidden;
 			text-overflow: ellipsis;
@@ -1122,12 +1158,12 @@
 		.new-interface .card.bookmarks-folder .bookmarks-folder__num {
 			background: rgba(0, 0, 0, 0.65);
 			border-radius: 0.6em;
-			padding: 0.3em 0.7em;
+			padding: 0.5em 0.7em;
 			color: rgba(255, 255, 255, 0.85);
 			font-size: 0.95em;
+			line-height: 1.2;
 			flex-shrink: 0;
 		}
-
 		.new-interface .card.bookmarks-folder .bookmarks-folder__body {
 			position: absolute;
 			top: 0;
@@ -1143,26 +1179,43 @@
 			left: 0;
 			width: 100%;
 			object-fit: cover;
-			border-radius: 0;
+			border-radius: 12px 12px 0 0;
 		}
 		.new-interface .card.bookmarks-folder .card__img.i-0 {
 			height: calc(100% - 1.9em);
 			z-index: 5;
-			border-radius: 0 0 10px 10px;
+			border-radius: 12px 12px 10px 10px;
 		}
 		.new-interface .card.bookmarks-folder .card__img.i-1 {
 			height: calc(100% - 0.95em);
 			z-index: 4;
-			border-radius: 0 0 10px 10px;
+			border-radius: 12px 12px 10px 10px;
 		}
 		.new-interface .card.bookmarks-folder .card__img.i-2 {
 			height: 100%;
 			z-index: 3;
+			border-radius: 12px 12px 0 0;
 		}
 		.new-interface .card.bookmarks-folder .card__img:nth-child(n+4) {
 			display: none;
 		}
-
+		/* Свечение папки в фокусе — чёрная тьма вокруг bookmarks-folder__body */
+		.new-interface .card.bookmarks-folder .card__view {
+			z-index: 1;
+			overflow: visible;
+		}
+		.new-interface .card.bookmarks-folder .bookmarks-folder__body {
+			border-radius: 12px;
+			overflow: hidden;
+			transition: box-shadow 0.25s ease;
+		}
+		.new-interface .card.bookmarks-folder.focus .bookmarks-folder__body,
+		.new-interface .card.bookmarks-folder:hover .bookmarks-folder__body {
+			box-shadow:
+				0 0 0 1px rgba(0, 0, 0, 0.8),
+				0 0 1.4em 0.3em rgba(0, 0, 0, 0.65),
+				0 0 2.6em 1em rgba(0, 0, 0, 0.4);
+		}
 
 		/* Карточка в фокусе — выше соседей внутри строки */
 		.new-interface .items-line .card.focus,
@@ -1211,6 +1264,21 @@
 			transform: none !important;
 		}
 
+		@keyframes stylish-title-lag {
+			0%   { transform: translateY(0);   }
+			35%  { transform: translateY(5px); }
+			60%  { transform: translateY(2px); }
+			80%  { transform: translateY(0);   }
+			100% { transform: translateY(0);   }
+		}
+		body.advanced--animation .new-interface .card--wide.focus .new-interface-card-title,
+		body.advanced--animation .new-interface .card--wide:hover .new-interface-card-title {
+			animation: stylish-title-lag 0.45s ease-in-out both;
+		}
+		body.no--animation .new-interface .card--wide .new-interface-card-title {
+			animation: none !important;
+			transform: none !important;
+		}
 
 		/* Строка с фокусом: выше соседних строк + расцепление только у неё */
 		.new-interface .__focus-line {
