@@ -235,9 +235,15 @@
 		}
 		if (!list) return;
 		for (let i = 0; i < imgs.length && i < list.length; i++) {
+			if (i >= 3) {
+				if (imgs[i].getAttribute('src')) imgs[i].removeAttribute('src');
+				continue;
+			}
 			const it = list[i];
 			const s = it && (it.backdrop_path || it.still_path);
-			if (s) imgs[i].src = Lampa.Api.img(s, 'w300');
+			if (!s) continue;
+			const src = Lampa.Api.img(s, 'w300');
+			if (imgs[i].getAttribute('src') !== src) imgs[i].src = src;
 		}
 	}
 
@@ -1291,16 +1297,15 @@
 			z-index: 0;
 			transform: translateY(0);
 			transition: transform 0.45s cubic-bezier(0.34, 1.35, 0.64, 1);
-			will-change: transform;
 		}
-		/* Название и число съезжают вверх — на выехавший корешок */
+		/* Название и число съезжают вверх — на выехавший корешок (только transform, без layout) */
 		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__title,
 		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .bookmarks-folder__title,
 		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__num,
 		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .bookmarks-folder__num {
 			position: absolute;
-			top: -2.4em;
-			transform: translateY(0);
+			top: 0;
+			transform: translateY(-2.4em);
 			z-index: 8;
 		}
 
@@ -1348,7 +1353,7 @@
 			box-shadow: none !important;
 			border: none !important;
 			transform: translateY(0);
-			transition: top 0.45s cubic-bezier(0.34, 1.35, 0.64, 1), background-color 0.35s ease, box-shadow 0.35s ease;
+			transition: transform 0.45s cubic-bezier(0.34, 1.35, 0.64, 1), background-color 0.35s ease;
 		}
 		/* Псевдоэлементы-подложки под текстом, которые исчезают в фокусе */
 		body.stylish-folders-page .new-interface .card.bookmarks-folder .bookmarks-folder__title::before,
@@ -1365,11 +1370,13 @@
 		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .card__view::before,
 		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .card__view::before {
 			transform: translateY(calc(-100% + 0.6em));
+			will-change: transform;
 		}
 		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__body::after,
 		body.stylish-folders-page .new-interface .card.bookmarks-folder:hover .bookmarks-folder__body::after {
 			transform: translateY(0);
 			visibility: visible;
+			will-change: transform;
 		}
 		/* Подложки под названием и числом исчезают, текст остаётся */
 		body.stylish-folders-page .new-interface .card.bookmarks-folder.focus .bookmarks-folder__title::before,
