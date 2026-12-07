@@ -155,9 +155,26 @@
         return comp === 'shots' || title === 'shots' || title === 'шотс';
     }
 
+    const VERTICAL_COMPONENTS = ['full', 'catalog', 'person', 'history', 'torrent', 'torrents',
+        'torr', 'subscribe', 'releases', 'filter'];
+    const VERTICAL_TITLE_HINTS = ['история', 'каталог', 'персоны', 'персона', 'торрент',
+        'подписк', 'релиз', 'фильтр'];
+
+    function isVerticalPage(object) {
+        const comp = String(object.component || '').toLowerCase().trim();
+        if (comp && VERTICAL_COMPONENTS.indexOf(comp) !== -1) return true;
+        const title = String(object.title || object.name || '').toLowerCase().trim();
+        if (!title) return false;
+        for (let i = 0; i < VERTICAL_TITLE_HINTS.length; i++) {
+            if (title.indexOf(VERTICAL_TITLE_HINTS[i]) !== -1) return true;
+        }
+        return false;
+    }
+
     function shouldUseNewInterface(object) {
         if (!object) return false;
         if (object.component === 'full') return false;
+        if (isVerticalPage(object)) return false;
 		const isTv = Lampa.Platform && typeof Lampa.Platform.tv === 'function' ? Lampa.Platform.tv() : false;
 		if (window.innerWidth > 0 && window.innerWidth < 480 && !isTv) return false;
         return true;
@@ -185,7 +202,9 @@
 				if (!item.backdrop_path) item.backdrop_path = item.still_path;
 			}
 		});
-    Lampa.Utils.extendItemsParams(element.results, { style: { name: 'wide' } });
+		const comp = String(element.component || element.title || element.name || '').toLowerCase().trim();
+		if (comp === 'bookmarks' || comp === 'favorite') return;
+		Lampa.Utils.extendItemsParams(element.results, { style: { name: 'wide' } });
 	}	
 
     /* ================= СОСТОЯНИЕ ================= */
@@ -416,8 +435,15 @@
 			const el = typeof card.render === 'function' ? card.render(true) : null;
 			if (!el) return;
 
-			if (el.classList.contains('bookmarks-folder') || el.classList.contains('folder')) {
+			if (el.classList.contains('folder') ||
+				el.classList.contains('register') || el.classList.contains('register-line')) {
 				el.classList.remove('card--wide');
+				return;
+			}
+
+			if (el.classList.contains('bookmarks-folder')) {
+				el.classList.remove('episode-card');
+				el.classList.add('card--wide');
 				return;
 			}
 
@@ -445,6 +471,27 @@
 		return;
 		}
 		card.__newInterfaceLabelTries = 0;
+
+		if (element.classList.contains('register') || element.classList.contains('register-line')) {
+			const seekReg = element.querySelector('.new-interface-card-title');
+			if (seekReg && seekReg.parentNode) seekReg.parentNode.removeChild(seekReg);
+			card.__newInterfaceLabel = null;
+			return;
+		}
+
+		if (element.classList.contains('bookmarks-folder')) {
+			const seekN = element.querySelector('.new-interface-card-title');
+			if (seekN && seekN.parentNode) seekN.parentNode.removeChild(seekN);
+			card.__newInterfaceLabel = null;
+			return;
+		}
+
+		if (!element.classList.contains('card--wide') && !element.classList.contains('card-episode')) {
+			const seekN = element.querySelector('.new-interface-card-title');
+			if (seekN && seekN.parentNode) seekN.parentNode.removeChild(seekN);
+			card.__newInterfaceLabel = null;
+			return;
+		}
 
         clearTimeout(card.__newInterfaceLabelTimer);
         const data = card.data || element.card_data;
@@ -486,7 +533,8 @@
 		card.__newInterfaceCard = true;
 
 		const el0 = typeof card.render === 'function' ? card.render(true) : null;
-		const isFolder = el0 && (el0.classList.contains('bookmarks-folder') || el0.classList.contains('folder'));
+		const isFolder = el0 && (el0.classList.contains('bookmarks-folder') || el0.classList.contains('folder') ||
+			el0.classList.contains('register') || el0.classList.contains('register-line'));
 
 		if (!isFolder) {
 			card.params = card.params || {};
@@ -584,6 +632,8 @@
             cards.forEach((el) => {
 				if (el.classList.contains('bookmarks-folder')) return;
 				if (el.classList.contains('card-episode')) return;
+				if (el.classList.contains('register') || el.classList.contains('register-line')) return;
+				if (!el.classList.contains('card--wide')) return;
 				const viewEl = el.querySelector('.card__view');
                 const data = el.card_data || (viewEl && viewEl.card_data);
                 const rawTitle = data.title || data.name || data.original_title || data.original_name || data.heading || data.label;
@@ -750,20 +800,21 @@
         body.light--version::after {
             display: none !important;
         }
-		.new-interface .card.card--wide,
+		.new-interface .card.card--wide:not(.register):not(.register-line),
 		.new-interface .card-episode {
 			width: 18.3em;
 			padding-bottom: 1.9em;
 			margin-bottom: 0;
 		}
 
-		.new-interface .card:not(.card-episode) .card__title,
-		.new-interface .card:not(.card-episode) .card__age,
-		.new-interface .card:not(.card-episode) .card__type,
-		.new-interface .card:not(.card-episode) .card__head,
-		.new-interface .card:not(.card-episode) .card__top {
+		.new-interface .card.card--wide:not(.card-episode):not(.bookmarks-folder) .card__title,
+		.new-interface .card.card--wide:not(.card-episode):not(.bookmarks-folder) .card__age,
+		.new-interface .card.card--wide:not(.card-episode):not(.bookmarks-folder) .card__type,
+		.new-interface .card.card--wide:not(.card-episode):not(.bookmarks-folder) .card__head,
+		.new-interface .card.card--wide:not(.card-episode):not(.bookmarks-folder) .card__top {
 			display: none !important;
 		}
+
 
         .new-interface-info {
             position: relative;
@@ -1020,6 +1071,98 @@
 			z-index: 1;
 			padding-bottom: 2.5em;
 		}
+
+		/* Папка закладок в стиле wide-карточек */
+		.new-interface .card.bookmarks-folder {
+			width: 18.3em;
+			padding-bottom: 0;
+			background: transparent !important;
+			box-sizing: border-box;
+		}
+		.new-interface .card.bookmarks-folder .card__view {
+			position: relative;
+			width: 100%;
+			padding-bottom: calc(56.25% + 1.9em);
+			background: transparent !important;
+			border-radius: 12px;
+			overflow: hidden;
+		}
+		.new-interface .card.bookmarks-folder .bookmarks-folder__layer {
+			position: absolute;
+			top: 0;
+			left: 0;
+			right: 0;
+			bottom: 0;
+			background: transparent !important;
+		}
+		.new-interface .card.bookmarks-folder .bookmarks-folder__head {
+			position: absolute;
+			top: 0;
+			left: 0;
+			right: 0;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 0.5em;
+			padding: 0.55em 0.55em 0;
+			z-index: 9;
+		}
+		.new-interface .card.bookmarks-folder .bookmarks-folder__title {
+			background: rgba(0, 0, 0, 0.65);
+			border-radius: 0.6em;
+			padding: 0.3em 0.7em;
+			color: #fff;
+			font-size: 1.05em;
+			font-weight: 500;
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+		.new-interface .card.bookmarks-folder .bookmarks-folder__num {
+			background: rgba(0, 0, 0, 0.65);
+			border-radius: 0.6em;
+			padding: 0.3em 0.7em;
+			color: rgba(255, 255, 255, 0.85);
+			font-size: 0.95em;
+			flex-shrink: 0;
+		}
+
+		.new-interface .card.bookmarks-folder .bookmarks-folder__body {
+			position: absolute;
+			top: 0;
+			left: 0;
+			right: 0;
+			bottom: 0;
+			background: transparent !important;
+			z-index: 5;
+		}
+		.new-interface .card.bookmarks-folder .card__img {
+			position: absolute;
+			top: 0;
+			left: 0;
+			width: 100%;
+			object-fit: cover;
+			border-radius: 0;
+		}
+		.new-interface .card.bookmarks-folder .card__img.i-0 {
+			height: calc(100% - 1.9em);
+			z-index: 5;
+			border-radius: 0 0 10px 10px;
+		}
+		.new-interface .card.bookmarks-folder .card__img.i-1 {
+			height: calc(100% - 0.95em);
+			z-index: 4;
+			border-radius: 0 0 10px 10px;
+		}
+		.new-interface .card.bookmarks-folder .card__img.i-2 {
+			height: 100%;
+			z-index: 3;
+		}
+		.new-interface .card.bookmarks-folder .card__img:nth-child(n+4) {
+			display: none;
+		}
+
 
 		/* Карточка в фокусе — выше соседей внутри строки */
 		.new-interface .items-line .card.focus,
