@@ -214,9 +214,9 @@
 
             attach() {
                 if (this.attached) return;
-				const container = main.render(true);
-				if (!container) return;
-				container.classList.add('stylish-interface'); // Уникальный класс
+                const container = main.render(true);
+                if (!container) return;
+                container.classList.add('new-interface');
 
                 const infoNode = info.render(true);
                 this.infoElement = infoNode;
@@ -382,7 +382,7 @@
                 this.stopSlideshow();
                 info.destroy();
                 const container = main.render(true);
-                if (container) container.classList.remove('stylish-interface');
+                if (container) container.classList.remove('new-interface');
                 if (this.infoElement && this.infoElement.parentNode) {
                     this.infoElement.parentNode.removeChild(this.infoElement);
                 }
@@ -406,7 +406,7 @@
 			if (!el || !el.closest) return;
 			const line = el.closest('.items-line');
 			if (!line) return;
-			const prev = document.querySelector('.stylish-interface .__focus-line');
+			const prev = document.querySelector('.new-interface .__focus-line');
 			if (prev && prev !== line) prev.classList.remove('__focus-line');
 			line.classList.add('__focus-line');
 		}
@@ -723,16 +723,16 @@
         addStyleV3.added = true;
         Lampa.Template.add('new_interface_style_v3', `<style>
 		
-		body.stylish-boot-mask .stylish-interface {
-			opacity: 0 !important;
-		}
-		.stylish-interface {
-			position: relative;
-			z-index: 10;
-			transition: opacity 0.25s ease;
-		}
-		.stylish-interface .items-line,
-		.stylish-interface .scroll { position: relative; z-index: 2; }
+        body.stylish-boot-mask .new-interface {
+            opacity: 0 !important;
+        }
+        .new-interface {
+            position: relative;
+            z-index: 10;
+            transition: opacity 0.25s ease;
+        }
+        .new-interface .items-line,
+        .new-interface .scroll { position: relative; z-index: 2; }
 
         /* Слой градиента «Чёрного стиля» — поверх родного фона/слайдшоу (z-index: 0-1), но ниже контента и меню (z-index: 10+) */
         body.black--style::after {
@@ -750,22 +750,18 @@
         body.light--version::after {
             display: none !important;
         }
-		.stylish-interface .card.card--wide {
-			/* Убираем жесткую ширину и padding, чтобы Lampa сама рассчитала пропорции */
-			aspect-ratio: 16 / 9;
-			margin-bottom: 0;
-		}
-		.stylish-interface .card-episode {
+		.new-interface .card.card--wide,
+		.new-interface .card-episode {
 			width: 18.3em;
 			padding-bottom: 1.9em;
 			margin-bottom: 0;
 		}
 
-		.stylish-interface .card:not(.card-episode) .card__title,
-		.stylish-interface .card:not(.card-episode) .card__age,
-		.stylish-interface .card:not(.card-episode) .card__type,
-		.stylish-interface .card:not(.card-episode) .card__head,
-		.stylish-interface .card:not(.card-episode) .card__top {
+		.new-interface .card:not(.card-episode) .card__title,
+		.new-interface .card:not(.card-episode) .card__age,
+		.new-interface .card:not(.card-episode) .card__type,
+		.new-interface .card:not(.card-episode) .card__head,
+		.new-interface .card:not(.card-episode) .card__top {
 			display: none !important;
 		}
 
@@ -784,8 +780,8 @@
             pointer-events: none;
         }
 		
-        .stylish-interface .items-line__head .full-person__photo,
-        .stylish-interface .items-line__title .full-person__photo {
+        .new-interface .items-line__head .full-person__photo,
+        .new-interface .items-line__title .full-person__photo {
             display: none !important;
             background: none !important;
             background-color: transparent !important;
@@ -801,13 +797,13 @@
             position: relative;
         }
 
-		/* Скрываем дублирующее название и описание внутри широких карточек */
-		.stylish-interface .card__description,
-		.stylish-interface .card__promo,
-		.stylish-interface .card__promo-title,
-		.stylish-interface .card__promo-text {
-			display: none !important;
-		}
+        /* Скрываем дублирующее название и описание внутри широких карточек */
+        .new-interface .card__description,
+        .new-interface .card__promo,
+        .new-interface .card__promo-title,
+        .new-interface .card__promo-text {
+            display: none !important;
+        }
 
         /* Верхний правый угол фона: описание выделенного фильма */
         .new-interface-info__head {
@@ -1019,23 +1015,23 @@
 		}
 
 		/* Межрядный отступ: чтобы названия рядов и карточки нижних рядов не наезжали */
-		.stylish-interface .items-line {
+		.new-interface .items-line {
 			position: relative;
 			z-index: 1;
 			padding-bottom: 2.5em;
 		}
 
 		/* Карточка в фокусе — выше соседей внутри строки */
-		.stylish-interface .items-line .card.focus,
-		.stylish-interface .items-line .card.selector.focus,
-		.stylish-interface .items-line .card.card--wide.focus,
-		.stylish-interface .items-line .card-episode.focus {
+		.new-interface .items-line .card.focus,
+		.new-interface .items-line .card.selector.focus,
+		.new-interface .items-line .card.card--wide.focus,
+		.new-interface .items-line .card-episode.focus {
 			z-index: 5;
 		}
 		
 		/* Базовое состояние: плавный возврат, рост карточки от нижнего края */
-		.stylish-interface .card,
-		.stylish-interface .card-episode {
+		.new-interface .card,
+		.new-interface .card-episode {
 			transform-origin: 50% 100%;
 			transition: transform 0.25s ease-out;
 		}
@@ -1049,47 +1045,47 @@
 		}
 
 		/* Тень фокуса — статичная, работает всегда */
-		.stylish-interface .card.focus,
-		.stylish-interface .card.selector.focus,
-		.stylish-interface .card-episode.focus,
-		.stylish-interface .card:hover {
+		.new-interface .card.focus,
+		.new-interface .card.selector.focus,
+		.new-interface .card-episode.focus,
+		.new-interface .card:hover {
 			box-shadow: 0 10px 20px rgba(0, 0, 0, 0.5) !important;
 		}
 
 		/* Прыжок — только при включённой продвинутой анимации */
-		body.advanced--animation .stylish-interface .card.focus,
-		body.advanced--animation .stylish-interface .card.selector.focus,
-		body.advanced--animation .stylish-interface .card-episode.focus,
-		body.advanced--animation .stylish-interface .card:hover {
+		body.advanced--animation .new-interface .card.focus,
+		body.advanced--animation .new-interface .card.selector.focus,
+		body.advanced--animation .new-interface .card-episode.focus,
+		body.advanced--animation .new-interface .card:hover {
 			animation: stylish-card-jump 0.45s ease-in-out both;
 		}
 
 		/* Уважаем системное отключение анимаций в Лампе */
-		body.no--animation .stylish-interface .card.focus,
-		body.no--animation .stylish-interface .card-episode.focus,
-		body.no--animation .stylish-interface .card:hover {
+		body.no--animation .new-interface .card.focus,
+		body.no--animation .new-interface .card-episode.focus,
+		body.no--animation .new-interface .card:hover {
 			animation: none !important;
 			transform: none !important;
 		}
 
 
 		/* Строка с фокусом: выше соседних строк + расцепление только у неё */
-		.stylish-interface .__focus-line {
+		.new-interface .__focus-line {
 			z-index: 50;
 		}
-		.stylish-interface .__focus-line .items-line__body,
-		.stylish-interface .__focus-line .scroll,
-		.stylish-interface .__focus-line .scroll__body {
+		.new-interface .__focus-line .items-line__body,
+		.new-interface .__focus-line .scroll,
+		.new-interface .__focus-line .scroll__body {
 			overflow: visible !important;
 		}
 		
 		/* Скрываем постер и фон под эпизодами, оставляя название и год */
-		.stylish-interface .card-episode__footer .card__imgbox {
+		.new-interface .card-episode__footer .card__imgbox {
 			display: none !important;
 		}
 
 		/* Если фон задан через background у footer — убираем */
-		.stylish-interface .card-episode__footer {
+		.new-interface .card-episode__footer {
 			background: transparent !important;
 			height: auto !important;
 			min-height: 0 !important;
@@ -1104,7 +1100,7 @@
 			border-radius: 0 !important;
 		}
 		
-		.stylish-interface .card-episode .card-episode__footer .card__age {
+		.new-interface .card-episode .card-episode__footer .card__age {
 			display: none !important;
 		}
 		
