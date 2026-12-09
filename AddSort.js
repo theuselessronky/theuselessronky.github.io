@@ -637,7 +637,7 @@
         }
 
         items.forEach(function (comp) {
-            if (!registered(comp)) return;
+            if (!registered(comp) && state.known.indexOf(comp) === -1) return;
 
             Lampa.SettingsApi.addParam({
                 component: COMPONENT,
@@ -653,7 +653,11 @@
                         return;
                     }
                     try {
-                        Lampa.Settings.create(comp, { back: COMPONENT });
+                        if (comp === 'plugins' && Lampa.Extensions && typeof Lampa.Extensions.show === 'function') {
+                            Lampa.Extensions.show();
+                        } else {
+                            Lampa.Settings.create(comp, { back: COMPONENT });
+                        }
                     } catch (e) { Lampa.Noty.show('Не удалось открыть раздел'); }
                 },
                 onRender: function ($item) {
